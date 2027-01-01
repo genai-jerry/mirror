@@ -139,12 +139,33 @@ def test_a_stored_languages_file_changes_the_answer_with_no_restart(
     }
 
 
+def test_a_detectable_language_with_no_detection_reader_is_refused_and_nothing_stored(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """D6: a file that marks a language detectable must say which reader detects."""
+    tamil_detectable = json.loads(json.dumps(LANGUAGES_WITH_TAMIL))
+    tamil_detectable["sources"][0]["detectable"] = True
+
+    refused = admin_client.put(
+        "/v1/admin/config/languages", headers=admin_headers, json=tamil_detectable
+    )
+
+    assert refused.status_code == 400
+    assert "detection needs a recognition_provider" in refused.json()["error"]["message"]
+    assert [item.code for item in load_language_config(admin_settings).sources] == [
+        "ml-IN",
+        "ja-JP",
+    ]
+
+
 def test_a_language_an_operator_marks_detectable_is_listed_as_detectable(
     admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
 ) -> None:
     """Adding a new source language: the detectable flag rides along to the picker."""
     tamil_detectable = json.loads(json.dumps(LANGUAGES_WITH_TAMIL))
     tamil_detectable["sources"][0]["detectable"] = True
+    tamil_detectable["providers"]["google-vision"] = {"kind": "google_vision"}
+    tamil_detectable["detection"] = {"recognition_provider": "google-vision"}
 
     stored = admin_client.put(
         "/v1/admin/config/languages", headers=admin_headers, json=tamil_detectable

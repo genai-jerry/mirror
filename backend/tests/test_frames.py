@@ -559,6 +559,7 @@ def test_japanese_added_through_the_admin_endpoint_is_translated_on_the_next_fra
                 },
             ],
             "targets": [{"code": "en-IN", "name": "English"}],
+            "detection": {"recognition_provider": "google-vision"},
             "providers": {
                 "sarvam-parse": {"kind": "sarvam_parse"},
                 "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},

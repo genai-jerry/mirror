@@ -447,6 +447,57 @@ def test_a_configuration_with_nothing_in_it_is_allowed() -> None:
             "needs detectable to be true or false",
             id="a detectable flag that is not true or false",
         ),
+        pytest.param(
+            {
+                "sources": [
+                    {
+                        "code": "ml-IN",
+                        "name": "Malayalam",
+                        "detectable": True,
+                        "recognition_provider": "sarvam-parse",
+                        "translation_provider": "sarvam-translate",
+                    }
+                ],
+                "providers": {
+                    "sarvam-parse": {"kind": "sarvam_parse"},
+                    "sarvam-translate": {"kind": "sarvam_translate"},
+                },
+            },
+            "a source language is marked detectable, so detection needs a recognition_provider",
+            id="a detectable source with no detection reader",
+        ),
+        pytest.param(
+            {
+                "detection": {"recognition_provider": "sarvam-parse"},
+                "providers": {"sarvam-parse": {"kind": "sarvam_parse"}},
+            },
+            "detection names recognition_provider sarvam-parse, whose kind sarvam_parse "
+            "cannot read a frame without being told its language",
+            id="a detection reader that must be told the language",
+        ),
+        pytest.param(
+            {
+                "detection": {"recognition_provider": "google-translate"},
+                "providers": {"google-translate": {"kind": "google_translate"}},
+            },
+            "whose kind google_translate cannot read a frame",
+            id="a detection reader that only translates",
+        ),
+        pytest.param(
+            {"detection": {"recognition_provider": "no-such-reader"}},
+            "detection names recognition_provider no-such-reader, which is not in providers",
+            id="a detection reader that is not configured",
+        ),
+        pytest.param(
+            {"detection": {}},
+            "detection needs a non-empty recognition_provider",
+            id="a detection object that names no reader",
+        ),
+        pytest.param(
+            {"detection": "google-vision"},
+            "detection must be a JSON object",
+            id="detection is not an object",
+        ),
     ],
 )
 def test_the_parser_says_what_is_wrong(raw: dict[str, Any], expected: str) -> None:
@@ -462,7 +513,12 @@ def test_the_shipped_file_is_one_the_parser_accepts(settings: Settings) -> None:
 
 
 def _one_source(**extra: Any) -> dict[str, Any]:
+    """A languages file with Malayalam; `detectable=True` brings the detection reader."""
+    detection = (
+        {"detection": {"recognition_provider": "google-vision"}} if extra.get("detectable") else {}
+    )
     return {
+        **detection,
         "sources": [
             {
                 "code": "ml-IN",
@@ -476,6 +532,7 @@ def _one_source(**extra: Any) -> dict[str, Any]:
         "providers": {
             "sarvam-parse": {"kind": "sarvam_parse"},
             "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},
+            "google-vision": {"kind": "google_vision"},
         },
     }
 
@@ -540,6 +597,22 @@ def test_japanese_is_shipped_read_by_google_vision_and_translated_by_google(
     assert config.translation_provider_for("ja-JP").kind == "google_translate"
     assert config.recognition_provider_for("ja-JP").name == "google-vision"
     assert config.translation_provider_for("ja-JP").name == "google-translate"
+
+
+def test_the_shipped_file_detects_with_google_vision(settings: Settings) -> None:
+    """Design D2: the shipped detection reader is the Google Vision entry."""
+    reader = load_language_config(settings).detection_provider
+
+    assert reader is not None
+    assert reader.name == "google-vision"
+    assert reader.kind == "google_vision"
+
+
+def test_a_file_with_nothing_detectable_needs_no_detection_reader() -> None:
+    """D6: a file written before detection existed is still accepted, detecting nothing."""
+    config = parse_language_config(_one_source())
+
+    assert config.detection_provider is None
 
 
 def test_a_language_not_detectable_is_still_served_as_a_source() -> None:
