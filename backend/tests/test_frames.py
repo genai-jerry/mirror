@@ -530,6 +530,57 @@ def test_an_operator_mapping_malayalam_to_google_translation_is_obeyed_next_requ
     assert [line["provider"] for line in calls] == ["sarvam-translate", "google-translate"]
 
 
+def test_japanese_added_through_the_admin_endpoint_is_translated_on_the_next_frame(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """Language configuration / Japanese added by configuration, with a source sent."""
+    annotate = route_annotate()
+    google = route_google_translate()
+    languages_file(admin_settings)
+
+    before = post(admin_client, source_language="ja-JP")
+    stored = admin_client.put(
+        "/v1/admin/config/languages",
+        headers=admin_headers,
+        json={
+            "sources": [
+                {
+                    "code": "ml-IN",
+                    "name": "Malayalam",
+                    "recognition_provider": "sarvam-parse",
+                    "translation_provider": "sarvam-translate",
+                },
+                {
+                    "code": "ja-JP",
+                    "name": "Japanese",
+                    "detectable": True,
+                    "recognition_provider": "google-vision",
+                    "translation_provider": "google-translate",
+                },
+            ],
+            "targets": [{"code": "en-IN", "name": "English"}],
+            "providers": {
+                "sarvam-parse": {"kind": "sarvam_parse"},
+                "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},
+                "google-vision": {"kind": "google_vision"},
+                "google-translate": {"kind": "google_translate"},
+            },
+        },
+    )
+    after = post(admin_client, source_language="ja-JP")
+
+    assert before.status_code == 400
+    assert before.json()["error"]["code"] == "unsupported_language"
+    assert stored.status_code == 200
+    assert after.status_code == 200
+    assert after.json()["recognized_text"] == SIGN
+    assert after.json()["translated_text"] == JAPANESE_IN_ENGLISH
+    assert "region_hint" in after.json()
+    assert annotate.call_count == 1, "the refused frame cost no Google call"
+    assert google.call_count == 1
+    assert calls_to(PARSE_URL) == 0
+
+
 def test_a_japanese_frame_draws_on_googles_allowance_not_sarvams(
     client: TestClient, settings: Settings
 ) -> None:
