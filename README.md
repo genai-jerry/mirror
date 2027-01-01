@@ -154,9 +154,12 @@ curl http://127.0.0.1:8000/v1/languages
 ### Translating one frame
 
 `POST /v1/frames/translate` is the one endpoint the app calls. It takes the
-cropped image as a multipart file (PNG or JPEG, 5 MB at most) and the language
-pair as fields, and answers with the text it read, that text's translation, and
-where the text sits in the image as fractions of its width and height.
+cropped image as a multipart file (PNG or JPEG, 5 MB at most), the target
+language and, optionally, the source language as fields, and answers with the
+text it read, that text's translation, where the text sits in the image as
+fractions of its width and height, and the source language used. Leave
+`source_language` out (or empty) and the backend detects it among the languages
+the configuration marks `detectable`.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/frames/translate \
@@ -168,18 +171,21 @@ curl -X POST http://127.0.0.1:8000/v1/frames/translate \
   "recognized_text": "…Malayalam text…",
   "translated_text": "…English text…",
   "region_hint": {"x": 0.08, "y": 0.41, "width": 0.84, "height": 0.17},
-  "cached": false
+  "cached": false,
+  "source_language": "ml-IN"
 }
 ```
 
-`cached` says the translation came from the backend's cache rather than from
+`source_language` is the code sent, or the one detected. `cached` says the translation came from the backend's cache rather than from
 the provider. A frame with no text in it answers 200 with both texts empty and
-`region_hint` null — the app draws nothing for it.
+`region_hint` null — the app draws nothing for it; sent without a source, its
+`source_language` is null too.
 
 | Answer | What happened |
 |---|---|
 | 400 `unsupported_language` | The pair is not in the configuration. The message names the code. Nothing was sent to a provider. |
-| 400 `invalid_request` | The body is not a frame to translate: no image, an empty one, a format that is not PNG or JPEG, or a missing language. |
+| 400 `invalid_request` | The body is not a frame to translate: no image, an empty one, a format that is not PNG or JPEG, or a missing target language. |
+| 422 `language_not_detected` | No source was sent, and the text matches none of the detectable languages, or none is marked detectable. No translation was called. |
 | 413 `image_too_large` | The image is over 5 MB. |
 | 429 `budget_exhausted` | The recognition allowance is used up and the wait ran out. `Retry-After` says when to come back. |
 | 502 `provider_error` | Sarvam failed, or answered something the backend could not read. |

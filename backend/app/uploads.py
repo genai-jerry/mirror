@@ -1,9 +1,11 @@
 """Reading one frame to translate out of a multipart form, in memory.
 
 `POST /v1/frames/translate` is sent a multipart form: the cropped image as a
-file, the source and target language as fields. This module turns that request
-into those three values, and refuses anything that is not one of them — before
-configuration is read and long before a provider is called.
+file, the target language and, optionally, the source language as fields. This
+module turns that request into those values, and refuses anything that is not
+one of them — before configuration is read and long before a provider is
+called. A source language that is absent or empty is `None`: the app asks the
+backend to detect it (the detect-the-source-language design, API contract).
 
 Two rules shape it, and both come from the design:
 
@@ -55,12 +57,16 @@ FILENAMES = {PNG_MEDIA_TYPE: "frame.png", JPEG_MEDIA_TYPE: "frame.jpg"}
 
 @dataclass(frozen=True)
 class FrameUpload:
-    """One frame to translate: the image, and the pair of languages for it."""
+    """One frame to translate: the image, and the pair of languages for it.
+
+    `source_language` is `None` when the app sent none, which asks the backend
+    to detect it.
+    """
 
     image: bytes
     filename: str
     media_type: str
-    source_language: str
+    source_language: str | None
     target_language: str
 
 
@@ -86,7 +92,7 @@ async def read_frame_upload(request: Request) -> FrameUpload:
     form = await _parse(request)
     try:
         image = await _image(form)
-        source_language = _text(form, SOURCE_FIELD)
+        source_language = _optional_text(form, SOURCE_FIELD)
         target_language = _text(form, TARGET_FIELD)
     finally:
         # Frees the parser's hold on the parts. The image bytes are ours by
@@ -109,8 +115,8 @@ async def _parse(request: Request) -> FormData:
     """Read the body under the cap and parse it as the multipart form it must be."""
     if MULTIPART_MEDIA_TYPE not in request.headers.get("content-type", "").lower():
         raise _refused(
-            "This endpoint takes a multipart form: an image, a source language "
-            "and a target language."
+            "This endpoint takes a multipart form: an image, a target language "
+            "and, optionally, a source language."
         )
     body = await _body_within_cap(request)
 
@@ -163,6 +169,16 @@ def _text(form: FormData, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise _refused(f"The form needs a non-empty {name}.")
     return value.strip()
+
+
+def _optional_text(form: FormData, name: str) -> str | None:
+    """A text field that may be left out: absent or blank is `None`."""
+    value = form.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise _refused(f"The {name} must be a text field.")
+    return value.strip() or None
 
 
 def _refused(message: str) -> ApiError:

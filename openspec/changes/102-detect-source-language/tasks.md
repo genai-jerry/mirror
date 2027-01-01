@@ -123,7 +123,7 @@ endpoint does in the next task.
 
 ## Task 5 — Frame translation endpoint detects a missing source and names the language used
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #108
 - Depends on: Task 4 (the source language detector)
