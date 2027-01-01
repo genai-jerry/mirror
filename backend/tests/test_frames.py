@@ -32,7 +32,7 @@ from app.uploads import MAX_IMAGE_BYTES
 from tests.test_google_translate import ENGLISH as JAPANESE_IN_ENGLISH
 from tests.test_google_translate import TRANSLATE_URL as GOOGLE_TRANSLATE_URL
 from tests.test_google_translate import route_translate as route_google_translate
-from tests.test_google_vision import ANNOTATE_URL, SIGN, route_annotate
+from tests.test_google_vision import ANNOTATE_URL, SIGN, annotate_answer, route_annotate
 from tests.test_images import png
 from tests.test_sarvam_parse import (
     HEADLINE,
@@ -145,6 +145,7 @@ def test_a_frame_comes_back_with_its_text_translation_and_region(
         "translated_text": ENGLISH,
         "region_hint": REGION,
         "cached": False,
+        "source_language": "ml-IN",
     }
 
 
@@ -233,6 +234,7 @@ def test_a_frame_with_no_text_answers_with_nothing_and_translates_nothing(
         "translated_text": "",
         "region_hint": None,
         "cached": False,
+        "source_language": "ml-IN",
     }
     assert calls_to(TRANSLATE_URL) == 0, "nothing to translate, so no call"
 
@@ -636,3 +638,287 @@ def test_a_japanese_frame_without_the_google_key_is_a_provider_error(
     assert japanese.status_code == 502
     assert japanese.json()["error"]["code"] == "provider_error"
     assert malayalam.status_code == 200
+
+
+# --- No source sent: the backend detects it ---------------------------------
+
+KOREAN_SIGN = "서울역 출구"
+BLANK_VISION: dict[str, Any] = {"responses": [{}]}
+
+#: The admin-written file of the Japanese-by-configuration scenario: the shipped
+#: Malayalam entry, and Japanese added with detection switched on for it.
+WITH_JAPANESE: dict[str, Any] = {
+    "sources": [
+        {
+            "code": "ml-IN",
+            "name": "Malayalam",
+            "recognition_provider": "sarvam-parse",
+            "translation_provider": "sarvam-translate",
+        },
+        {
+            "code": "ja-JP",
+            "name": "Japanese",
+            "detectable": True,
+            "recognition_provider": "google-vision",
+            "translation_provider": "google-translate",
+        },
+    ],
+    "targets": [{"code": "en-IN", "name": "English"}],
+    "detection": {"recognition_provider": "google-vision"},
+    "providers": {
+        "sarvam-parse": {"kind": "sarvam_parse"},
+        "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},
+        "google-vision": {"kind": "google_vision"},
+        "google-translate": {"kind": "google_translate"},
+    },
+}
+
+
+def post_without_source(
+    client: TestClient, *, image: bytes = CROP, target_language: str = "en-IN", **kwargs: Any
+) -> Any:
+    """A frame as the app sends it with "Detect": the target language only."""
+    return client.post(
+        PATH,
+        files={"image": ("crop.png", image, "image/png")},
+        data={"target_language": target_language},
+        **kwargs,
+    )
+
+
+def no_translation_call() -> bool:
+    return calls_to(TRANSLATE_URL) == 0 and calls_to(GOOGLE_TRANSLATE_URL) == 0
+
+
+def test_a_japanese_sign_without_a_source_is_detected_and_translated(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Source language detection / Japanese sign without a source."""
+    annotate = route_annotate()
+    translate = route_google_translate()
+    configure_logging()
+
+    response = post_without_source(client)
+
+    assert response.status_code == 200
+    assert response.json()["source_language"] == "ja-JP"
+    assert response.json()["recognized_text"] == SIGN
+    assert response.json()["translated_text"] == JAPANESE_IN_ENGLISH
+    assert annotate.call_count == 1, "Vision's detection reading is used as it is (D3)"
+    assert "imageContext" not in json.loads(annotate.calls.last.request.content)["requests"][0]
+    assert translate.call_count == 1
+    assert calls_to(PARSE_URL) == 0
+    detected = [
+        line for line in lines(capsys.readouterr().out) if line["event"].startswith("detection.")
+    ]
+    assert [(line["event"], line["language"]) for line in detected] == [
+        ("detection.detected", "ja-JP")
+    ]
+
+
+def test_a_malayalam_sign_without_a_source_is_read_again_by_sarvam(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Source language detection / Malayalam sign without a source (design D3)."""
+    annotate = route_annotate(annotate_answer(OTHER_HEADLINE, locale="ml"))
+    route_sarvam()
+    translate = route_translate()
+    google = respx.post(GOOGLE_TRANSLATE_URL)
+    configure_logging()
+
+    response = post_without_source(client)
+
+    assert response.status_code == 200
+    assert response.json()["source_language"] == "ml-IN"
+    assert response.json()["recognized_text"] == RECOGNIZED, "Sarvam's reading, not Vision's"
+    assert response.json()["translated_text"] == ENGLISH
+    assert annotate.call_count == 1
+    assert calls_to(PARSE_URL) == 1
+    submitted = next(call for call in respx.calls if str(call.request.url) == PARSE_URL)
+    assert b"ml-IN" in submitted.request.content
+    assert json.loads(translate.calls.last.request.content)["source_language_code"] == "ml-IN"
+    assert google.call_count == 0
+    calls = [line for line in lines(capsys.readouterr().out) if line["event"] == "recognition.call"]
+    assert [line["provider"] for line in calls] == ["google-vision", "sarvam-parse"]
+
+
+def test_detection_draws_on_googles_allowance_and_the_second_reading_on_sarvams(
+    client: TestClient,
+) -> None:
+    """Design D4: a detection call is Google's; D3's second reading is Sarvam's."""
+    route_annotate(annotate_answer(OTHER_HEADLINE, locale="ml"))
+    route_sarvam()
+    route_translate()
+
+    assert post_without_source(client).status_code == 200
+
+    budgets = client.app.state.budgets
+    assert budgets["google_vision_per_minute"].granted_in_window() == 1
+    assert budgets["recognition_per_minute"].granted_in_window() == 1
+
+
+def test_a_source_sent_by_the_person_is_trusted_and_nothing_is_detected(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Source language detection / Source given by the person."""
+    route_sarvam()
+    route_translate()
+    annotate = respx.post(ANNOTATE_URL)
+    configure_logging()
+
+    response = post(client)
+
+    assert response.status_code == 200
+    assert response.json()["source_language"] == "ml-IN"
+    assert annotate.call_count == 0, "no detection reading"
+    assert not [e for e in events(capsys.readouterr().out) if e.startswith("detection.")]
+
+
+def test_a_source_sent_that_is_not_detectable_is_served_as_today(
+    client: TestClient, settings: Settings
+) -> None:
+    """Source language detection / Source given that is not detectable."""
+    route_sarvam()
+    route_translate()
+    languages_file(settings)  # Malayalam, not marked detectable
+
+    response = post(client)
+
+    assert response.status_code == 200
+    assert response.json()["source_language"] == "ml-IN"
+    assert response.json()["translated_text"] == ENGLISH
+
+
+def test_a_korean_sign_without_a_source_is_not_detected_and_not_translated(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Source language detection / Unreadable script, end to end."""
+    annotate = route_annotate(annotate_answer(KOREAN_SIGN, locale="ko"))
+    route_google_translate()
+    route_translate()
+    configure_logging()
+
+    response = post_without_source(client)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "language_not_detected"
+    assert annotate.call_count == 1
+    assert no_translation_call(), "no translation provider is called"
+    assert calls_to(PARSE_URL) == 0
+    failed = next(
+        line for line in lines(capsys.readouterr().out) if line["event"] == "detection.failed"
+    )
+    assert failed["reason"] == "no_match"
+    assert failed["scripts"] == ["Hangul"]
+
+
+def test_with_no_detectable_language_a_frame_without_a_source_calls_no_provider(
+    client: TestClient, settings: Settings
+) -> None:
+    """Source language detection / No detectable language configured, end to end."""
+    languages_file(settings)  # nothing detectable, no detection reader
+
+    response = post_without_source(client)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "language_not_detected"
+    assert "detectable" in response.json()["error"]["message"]
+    assert len(respx.calls) == 0, "no provider is called at all"
+    assert client.app.state.budgets["google_vision_per_minute"].granted_in_window() == 0
+
+
+def test_a_blank_frame_without_a_source_is_the_empty_answer_not_a_failure(
+    client: TestClient,
+) -> None:
+    """Source language detection / A frame with no text is not a failure."""
+    annotate = route_annotate(BLANK_VISION)
+
+    response = post_without_source(client)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "recognized_text": "",
+        "translated_text": "",
+        "region_hint": None,
+        "cached": False,
+        "source_language": None,
+    }
+    assert annotate.call_count == 1
+    assert no_translation_call()
+    assert calls_to(PARSE_URL) == 0
+
+
+def test_a_target_not_offered_is_refused_before_detection(client: TestClient) -> None:
+    """The target is still checked first when no source is sent: no provider call."""
+    response = post_without_source(client, target_language="xx-XX")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "unsupported_language"
+    assert len(respx.calls) == 0
+
+
+def test_a_frame_without_a_target_is_still_refused(client: TestClient) -> None:
+    response = client.post(PATH, files={"image": ("crop.png", CROP, "image/png")})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert len(respx.calls) == 0
+
+
+def test_each_frame_logs_one_received_line_naming_the_languages(
+    client: TestClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    route_annotate()
+    route_google_translate()
+    configure_logging()
+
+    post_without_source(client)
+
+    received = [
+        line for line in lines(capsys.readouterr().out) if line["event"] == "frame.received"
+    ]
+    assert len(received) == 1
+    assert received[0]["source_language"] is None
+    assert received[0]["target_language"] == "en-IN"
+    assert received[0]["image_bytes"] == len(CROP)
+
+
+def test_the_answer_to_an_older_app_keeps_every_field_it_reads(client: TestClient) -> None:
+    """Translate proxy service / Older app keeps working: four old fields, one extra."""
+    route_sarvam()
+    route_translate()
+
+    answer = post(client).json()
+
+    assert {"recognized_text", "translated_text", "region_hint", "cached"} <= set(answer)
+    assert answer["recognized_text"] == RECOGNIZED
+    assert answer["translated_text"] == ENGLISH
+    assert answer["region_hint"] == REGION
+    assert answer["cached"] is False
+    assert set(answer) - {"recognized_text", "translated_text", "region_hint", "cached"} == {
+        "source_language"
+    }
+
+
+def test_japanese_added_by_configuration_is_detected_on_the_next_frame(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """Language configuration / Japanese added by configuration, with no source sent."""
+    annotate = route_annotate()
+    google = route_google_translate()
+    languages_file(admin_settings)
+
+    before = post_without_source(admin_client)
+    stored = admin_client.put(
+        "/v1/admin/config/languages", headers=admin_headers, json=WITH_JAPANESE
+    )
+    after = post_without_source(admin_client)
+
+    assert before.status_code == 422
+    assert before.json()["error"]["code"] == "language_not_detected"
+    assert stored.status_code == 200
+    assert after.status_code == 200
+    assert after.json()["source_language"] == "ja-JP"
+    assert after.json()["translated_text"] == JAPANESE_IN_ENGLISH
+    assert annotate.call_count == 1, "the refused frame cost no Google call"
+    assert google.call_count == 1

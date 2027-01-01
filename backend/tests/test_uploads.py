@@ -115,6 +115,20 @@ def test_the_language_codes_lose_the_spaces_around_them(uploads_client: TestClie
     assert response.json()["source_language"] == "ml-IN"
 
 
+@pytest.mark.parametrize(
+    ("source_language", "why"),
+    [(None, "no source field at all"), ("", "an empty source"), ("   ", "a blank source")],
+)
+def test_a_form_without_a_source_language_asks_for_detection(
+    uploads_client: TestClient, source_language: str | None, why: str
+) -> None:
+    response = uploads_client.post(PATH, **form(jpeg(10, 10), source_language=source_language))
+
+    assert response.status_code == 200, why
+    assert response.json()["source_language"] is None, why
+    assert response.json()["target_language"] == "en-IN"
+
+
 def test_a_frame_of_two_megabytes_is_never_written_to_a_file(
     uploads_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -174,9 +188,7 @@ def test_an_image_at_the_cap_is_accepted(uploads_client: TestClient) -> None:
         (form(b"GIF89a" + b"\x00" * 32), "a format the contract does not accept"),
         (form(b""), "an empty file"),
         (form(None), "no image at all"),
-        (form(jpeg(10, 10), source_language=None), "no source language"),
         (form(jpeg(10, 10), target_language=None), "no target language"),
-        (form(jpeg(10, 10), source_language="   "), "a blank source language"),
     ],
 )
 def test_a_form_that_is_not_a_frame_to_translate_is_refused(
