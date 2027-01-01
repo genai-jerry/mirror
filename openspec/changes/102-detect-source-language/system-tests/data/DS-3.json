@@ -1,0 +1,19 @@
+{
+  "set": "DS-3",
+  "name": "Languages file with an unknown provider kind",
+  "synthetic": true,
+  "how_to_use": "Send the file in the record as the body of the admin languages replace request. Tester-side material: the loader does not apply it, because the backend must refuse it.",
+  "records": [
+    {
+      "id": "unknown-kind",
+      "languages_file": {
+        "sources": [
+          { "code": "ja-JP", "name": "Japanese", "detectable": true, "recognition_provider": "mystery-ocr", "translation_provider": "mystery-ocr" }
+        ],
+        "targets": [ { "code": "en-IN", "name": "English" } ],
+        "providers": { "mystery-ocr": { "kind": "no_such_kind" } }
+      },
+      "expected": "The admin endpoint refuses the file; the configuration in force does not change."
+    }
+  ]
+}

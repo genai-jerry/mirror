@@ -1,0 +1,13 @@
+{
+  "set": "DS-1",
+  "name": "Sign text to show the camera",
+  "synthetic": true,
+  "how_to_use": "Show one text at a time on a second screen, full screen, large font, good light, camera square-on. Tester-side material: nothing loads it.",
+  "records": [
+    { "id": "japanese-station", "language": "ja-JP", "text": "東京駅はこちらです", "expected_english_contains": "Tokyo Station" },
+    { "id": "japanese-shop", "language": "ja-JP", "text": "本日は定休日です", "expected_english_contains": "closed" },
+    { "id": "malayalam-headline", "language": "ml-IN", "text": "കേരളത്തിൽ ഇന്ന് കനത്ത മഴ", "expected_english_contains": "rain" },
+    { "id": "unreadable-hangul", "language": "ko-KR", "text": "출구는 왼쪽입니다", "note": "A script no shipped language covers; detection must fail." },
+    { "id": "blank", "language": null, "text": "", "note": "A plain blank screen: no text in view." }
+  ]
+}

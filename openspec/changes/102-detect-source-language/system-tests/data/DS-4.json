@@ -1,0 +1,14 @@
+{
+  "set": "DS-4",
+  "name": "Frame requests to send by hand",
+  "synthetic": true,
+  "how_to_use": "Save the DS-1 text shown on a screen as a cropped PNG, then send each request to POST /v1/frames/translate. Tester-side material: nothing loads it.",
+  "records": [
+    { "id": "no-source-japanese", "image": "japanese-station.png", "fields": { "target_language": "en-IN" }, "expected": "answer names ja-JP as the source language used" },
+    { "id": "no-source-malayalam", "image": "malayalam-headline.png", "fields": { "target_language": "en-IN" }, "expected": "answer names ml-IN" },
+    { "id": "source-malayalam", "image": "malayalam-headline.png", "fields": { "source_language": "ml-IN", "target_language": "en-IN" }, "expected": "answer names ml-IN; log has no detection line" },
+    { "id": "no-source-unreadable", "image": "unreadable-hangul.png", "fields": { "target_language": "en-IN" }, "expected": "error whose code says the language could not be detected" },
+    { "id": "no-source-blank", "image": "blank.png", "fields": { "target_language": "en-IN" }, "expected": "empty answer, not the could-not-detect error" },
+    { "id": "older-app", "image": "malayalam-headline.png", "fields": { "source_language": "ml-IN", "target_language": "en-IN" }, "expected": "every field the earlier app read is present and unchanged" }
+  ]
+}
