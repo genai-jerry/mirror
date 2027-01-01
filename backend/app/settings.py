@@ -23,6 +23,10 @@ class Settings:
     app_token: str | None
     config_dir: Path
     defaults_dir: Path
+    #: Google Cloud's API key (Cloud Vision and Cloud Translation), from
+    #: GOOGLE_CLOUD_API_KEY. Optional: without it Japanese and "Detect" fail
+    #: with provider_error, and everything Sarvam serves still works.
+    google_api_key: str | None = None
 
     @property
     def admin_enabled(self) -> bool:
@@ -47,4 +51,5 @@ def load_settings() -> Settings:
         app_token=_env("APP_TOKEN"),
         config_dir=Path(os.environ.get("BACKEND_CONFIG_DIR") or "./runtime-config"),
         defaults_dir=DEFAULTS_DIR,
+        google_api_key=_env("GOOGLE_CLOUD_API_KEY"),
     )

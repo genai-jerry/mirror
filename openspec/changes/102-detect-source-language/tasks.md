@@ -59,7 +59,7 @@ today.
 
 ## Task 2 — Japanese provider client
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #105
 - Depends on: Task 1 (the detectable flag and the provider kinds in the
