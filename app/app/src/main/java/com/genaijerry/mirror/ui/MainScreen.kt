@@ -74,7 +74,12 @@ fun MainScreen(
                         cameraContent()
                         // Over the live view, on the words themselves — the
                         // translation is not a panel beside the camera.
-                        TranslatedOverlayLayer(overlay)
+                        // The label names the language from the list the
+                        // picker already holds.
+                        TranslatedOverlayLayer(
+                            overlay = overlay,
+                            languageName = languages.catalogue::nameOf,
+                        )
                     }
 
                 CameraPermissionStatus.Denied -> PermissionDenied(onOpenSettings)
