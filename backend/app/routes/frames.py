@@ -11,8 +11,9 @@ they run in, and nothing else:
 2. the upload — a multipart form, under the size cap, a PNG or a JPEG;
 3. the language pair, against configuration: refused here, before any provider
    is called at all (system test ST-9);
-4. a slot in the recognition allowance — taken in turn, or refused with 429
-   (design decision D8);
+4. a slot in the allowance the source's reader draws on — Sarvam's or Google
+   Vision's, as the kind registry says — taken in turn, or refused with 429
+   (design decisions D8 and D4);
 5. recognition;
 6. a frame with no text in it: an answer with nothing in it, and no
    translation call (ST-10);
@@ -31,9 +32,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from ..auth import require_app_token, settings_of
-from ..budget import recognition_budget_of
+from ..budget import budget_for
 from ..languages import load_language_config_or_refuse, require_configured_pair
-from ..providers.sarvam_parse import Region
+from ..providers.recognition_result import Region
 from ..recognition import recognition_client_for
 from ..translation import translator_of
 from ..uploads import read_frame_upload
@@ -55,9 +56,9 @@ async def translate_frame(request: Request) -> dict[str, Any]:
     # Resolved before the slot is taken, because resolving it is reading
     # configuration rather than calling anybody: a provider entry an operator
     # has mistyped should not spend an allowance nothing used.
-    recognizer = recognition_client_for(upload.source_language, settings)
-    await recognition_budget_of(request).acquire()
-    recognized = await recognizer.recognize(
+    reader = recognition_client_for(upload.source_language, settings)
+    await budget_for(request, reader.allowance).acquire()
+    recognized = await reader.client.recognize(
         upload.image,
         language=upload.source_language,
         filename=upload.filename,

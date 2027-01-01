@@ -23,6 +23,9 @@ services:
       # check stay off unless the secret is set.
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       APP_TOKEN: ${APP_TOKEN:-}
+      # Optional: without it Japanese and "Detect" answer 502 provider_error;
+      # Malayalam with a source sent still works.
+      GOOGLE_CLOUD_API_KEY: ${GOOGLE_CLOUD_API_KEY:-}
       # BACKEND_CONFIG_DIR is set by the image to /var/lib/mirror/runtime-config;
       # the volume below mounts at that same path.
     volumes:

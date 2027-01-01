@@ -22,7 +22,10 @@ from app.main import create_app
 from app.settings import Settings
 
 SHIPPED_ANSWER = {
-    "sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": True}],
+    "sources": [
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ja-JP", "name": "Japanese", "detectable": True},
+    ],
     "targets": [{"code": "en-IN", "name": "English"}],
 }
 
@@ -520,10 +523,23 @@ def test_the_picker_payload_says_whether_each_source_can_be_detected() -> None:
     ]
 
 
-def test_the_shipped_file_marks_malayalam_detectable(client: TestClient) -> None:
+def test_the_shipped_file_marks_malayalam_and_japanese_detectable(client: TestClient) -> None:
     assert client.get("/v1/languages").json()["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ja-JP", "name": "Japanese", "detectable": True},
     ]
+
+
+def test_japanese_is_shipped_read_by_google_vision_and_translated_by_google(
+    settings: Settings,
+) -> None:
+    """Language configuration / Japanese is shipped."""
+    config = load_language_config(settings)
+
+    assert config.recognition_provider_for("ja-JP").kind == "google_vision"
+    assert config.translation_provider_for("ja-JP").kind == "google_translate"
+    assert config.recognition_provider_for("ja-JP").name == "google-vision"
+    assert config.translation_provider_for("ja-JP").name == "google-translate"
 
 
 def test_a_language_not_detectable_is_still_served_as_a_source() -> None:

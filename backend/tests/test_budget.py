@@ -22,6 +22,7 @@ from app.budget import (
     RECOGNITION_DEFERRED_EVENT,
     BudgetLimits,
     RateBudget,
+    google_vision_budget,
     parse_limits,
     recognition_budget,
 )
@@ -29,6 +30,7 @@ from app.config import ConfigError, load_config, write_override
 from app.errors import ApiError
 from app.logging_setup import configure_logging
 from app.main import create_app
+from app.providers import PROVIDER_KINDS, ProviderRole
 from app.settings import Settings
 
 
@@ -333,3 +335,38 @@ def test_each_app_holds_one_recognition_budget(settings: Settings) -> None:
     # Every request of one app draws on that app's single budget; a second app
     # (a second test, or a second process) starts with its own.
     assert one.state.recognition_budget is not another.state.recognition_budget
+
+
+def test_googles_allowance_is_read_from_its_own_field(settings: Settings) -> None:
+    budget_file(settings, google_vision_per_minute=3, max_wait_seconds=7)
+
+    assert google_vision_budget(settings).limits() == BudgetLimits(
+        calls_per_minute=3, max_wait_seconds=7.0
+    )
+
+
+def test_googles_allowance_left_out_of_the_file_is_sixty_a_minute(settings: Settings) -> None:
+    budget_file(settings, recognition_per_minute=2)
+
+    assert google_vision_budget(settings).limits().calls_per_minute == 60
+
+
+def test_the_shipped_budget_allows_google_sixty_calls_a_minute(settings: Settings) -> None:
+    assert google_vision_budget(settings).limits().calls_per_minute == 60
+
+
+def test_each_app_holds_one_allowance_per_reading_provider(settings: Settings) -> None:
+    app = create_app(settings)
+
+    assert set(app.state.budgets) == {"recognition_per_minute", "google_vision_per_minute"}
+    assert app.state.budgets["recognition_per_minute"] is app.state.recognition_budget
+    google = app.state.budgets["google_vision_per_minute"]
+    assert google.deferred_event == "google_vision.deferred"
+    assert google is not app.state.recognition_budget
+
+
+def test_every_reading_kind_has_an_allowance_the_app_holds(settings: Settings) -> None:
+    app = create_app(settings)
+    reading = [kind for kind in PROVIDER_KINDS.values() if kind.role is ProviderRole.READING]
+
+    assert {kind.allowance for kind in reading} <= set(app.state.budgets)

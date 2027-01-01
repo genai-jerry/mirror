@@ -109,6 +109,7 @@ jobs:
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           APP_TOKEN: ${{ secrets.APP_TOKEN }}
+          GOOGLE_CLOUD_API_KEY: ${{ secrets.GOOGLE_CLOUD_API_KEY }}
         run: |
           failed=0
           for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS SARVAM_API_KEY; do
@@ -119,7 +120,7 @@ jobs:
           done
           # The .env on the server holds each setting in single quotes on one
           # line, so a quote or a line break would corrupt it.
-          for name in SARVAM_API_KEY ADMIN_TOKEN APP_TOKEN; do
+          for name in SARVAM_API_KEY ADMIN_TOKEN APP_TOKEN GOOGLE_CLOUD_API_KEY; do
             case "${!name}" in
               *"'"* | *$'\n'* | *$'\r'*)
                 echo "::error::Secret ${name} in the ${ENVIRONMENT} environment contains a quote or a line break"
@@ -176,11 +177,12 @@ jobs:
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           APP_TOKEN: ${{ secrets.APP_TOKEN }}
+          GOOGLE_CLOUD_API_KEY: ${{ secrets.GOOGLE_CLOUD_API_KEY }}
         run: |
           # D9: through standard input into a file only the deploy user can read.
           printf -v qdir '%q' "$DEPLOY_DIR"
-          printf "BACKEND_IMAGE='%s'\nSARVAM_API_KEY='%s'\nADMIN_TOKEN='%s'\nAPP_TOKEN='%s'\n" \
-            "$IMAGE" "$SARVAM_API_KEY" "$ADMIN_TOKEN" "$APP_TOKEN" \
+          printf "BACKEND_IMAGE='%s'\nSARVAM_API_KEY='%s'\nADMIN_TOKEN='%s'\nAPP_TOKEN='%s'\nGOOGLE_CLOUD_API_KEY='%s'\n" \
+            "$IMAGE" "$SARVAM_API_KEY" "$ADMIN_TOKEN" "$APP_TOKEN" "$GOOGLE_CLOUD_API_KEY" \
             | {
               # shellcheck disable=SC2029
               ssh deploy-server "umask 077; cat > ${qdir}/.env && chmod 600 ${qdir}/.env"

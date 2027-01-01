@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 from fastapi import Request
 
@@ -29,7 +30,7 @@ from .config import ConfigError, load_config
 from .errors import ApiError
 from .languages import Provider, load_language_config_or_refuse, require_configured_source
 from .logging_setup import log_event
-from .providers.sarvam_translate import SarvamTranslateClient
+from .providers import ProviderRole, client_class, provider_kind
 from .settings import Settings
 from .translation_cache import (
     DEFAULT_LIFETIME_SECONDS,
@@ -40,6 +41,14 @@ from .translation_cache import (
 
 BUDGET_CONFIG_NAME = "budget"
 LIFETIME_FIELD = "translation_cache_seconds"
+
+
+class TranslationClient(Protocol):
+    """What every translating client offers: one call that translates text."""
+
+    provider_name: str
+
+    async def translate(self, text: str, *, source_language: str, target_language: str) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -63,7 +72,7 @@ class Translator:
         settings: Settings,
         *,
         cache: TranslationCache | None = None,
-        client_factory: Callable[[Provider, Settings], SarvamTranslateClient] | None = None,
+        client_factory: Callable[[Provider, Settings], TranslationClient] | None = None,
     ) -> None:
         self.settings = settings
         self.cache = cache if cache is not None else TranslationCache()
@@ -168,11 +177,19 @@ def translator_of(request: Request) -> Translator:
     return translator
 
 
-def _client_for(provider: Provider, settings: Settings) -> SarvamTranslateClient:
-    """The client that speaks this provider entry's kind.
+def _client_for(provider: Provider, settings: Settings) -> TranslationClient:
+    """The client that speaks this provider entry's kind, from the kind registry.
 
-    One kind translates in v1, so there is nothing to choose between yet; a
-    language mapped to an entry of any other kind is refused by the client
-    itself, which is where that check belongs.
+    The languages parser has already refused an entry whose kind does not
+    translate, so the refusal here is for a configuration edited past it.
     """
-    return SarvamTranslateClient.from_provider(provider, settings)
+    kind = provider_kind(provider.kind)
+    if kind is None or kind.role is not ProviderRole.TRANSLATION:
+        # pragma: no cover - parsing rejects this configuration
+        raise ApiError(
+            500,
+            "invalid_configuration",
+            f"Provider {provider.name} of kind {provider.kind} cannot translate.",
+        )
+    client: TranslationClient = client_class(kind).from_provider(provider, settings)
+    return client

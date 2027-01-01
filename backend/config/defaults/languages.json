@@ -6,6 +6,13 @@
       "detectable": true,
       "recognition_provider": "sarvam-parse",
       "translation_provider": "sarvam-translate"
+    },
+    {
+      "code": "ja-JP",
+      "name": "Japanese",
+      "detectable": true,
+      "recognition_provider": "google-vision",
+      "translation_provider": "google-translate"
     }
   ],
   "targets": [
@@ -25,6 +32,12 @@
     "sarvam-translate-alt": {
       "kind": "sarvam_translate",
       "model": "sarvam-translate:v1"
+    },
+    "google-vision": {
+      "kind": "google_vision"
+    },
+    "google-translate": {
+      "kind": "google_translate"
     }
   }
 }

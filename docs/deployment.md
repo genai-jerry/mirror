@@ -70,11 +70,12 @@ secrets to set.
 | `SARVAM_API_KEY` | secret | `staging` and `production` | required | The Sarvam API key. Without it every text recognition and translation fails. |
 | `ADMIN_TOKEN` | secret | `staging` and `production` | optional, default unset | Turns on the backend's admin configuration endpoints, and is the token they require. Unset means the admin endpoints do not exist. |
 | `APP_TOKEN` | secret | `staging` and `production` | optional, default unset | Makes the backend require this token on every request from the app. Unset means the app needs no token. |
+| `GOOGLE_CLOUD_API_KEY` | secret | `staging` and `production` | optional, default unset | The Google Cloud API key, limited to Cloud Vision and Cloud Translation. Without it Japanese text is not read or translated: those requests answer 502 `provider_error`. |
 | `DEPLOY_DIR` | variable | `staging` and `production` | optional, default `/opt/mirror` | The directory on the server that holds `compose.yaml`, `remote-deploy.sh` and the `.env` file. |
 
 Notes:
 
-- `SARVAM_API_KEY`, `ADMIN_TOKEN` and `APP_TOKEN` must be one line with no
+- `SARVAM_API_KEY`, `ADMIN_TOKEN`, `APP_TOKEN` and `GOOGLE_CLOUD_API_KEY` must be one line with no
   single quote (`'`) in them. The deploy refuses a value that has either,
   because it would break the `.env` file on the server.
 - The registry login uses the run's own short-lived token. You do not create

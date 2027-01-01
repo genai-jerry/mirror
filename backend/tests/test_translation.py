@@ -23,6 +23,7 @@ from app.translation import Translator
 from app.translation_cache import DEFAULT_LIFETIME_SECONDS, TranslationCache
 
 TRANSLATE_URL = "https://api.sarvam.ai/translate"
+GOOGLE_TRANSLATE_URL = "https://translation.googleapis.com/language/translate/v2"
 
 HEADLINE = "കേരളത്തിൽ മഴ തുടരുന്നു"
 ENGLISH = "Rain continues in Kerala"
@@ -386,3 +387,53 @@ def test_an_app_is_built_with_a_translator_of_its_own(settings: Settings) -> Non
     second = create_app(replace(settings))
 
     assert first.state.translator is not second.state.translator
+
+
+# --- The client is chosen by the entry's kind ------------------------------
+
+
+def route_google_translate(translated: str) -> respx.Route:
+    return respx.post(GOOGLE_TRANSLATE_URL).mock(
+        return_value=httpx.Response(
+            200, json={"data": {"translations": [{"translatedText": translated}]}}
+        )
+    )
+
+
+async def test_japanese_is_translated_by_google(translator: Translator) -> None:
+    google = route_google_translate("Tokyo Station is this way")
+    sarvam = route_translate()
+
+    answer = await translator.translate(
+        "東京駅はこちらです", source_language="ja-JP", target_language="en-IN"
+    )
+
+    assert answer.text == "Tokyo Station is this way"
+    assert answer.provider == "google-translate"
+    assert google.call_count == 1
+    assert sarvam.call_count == 0
+    assert json.loads(google.calls.last.request.content)["source"] == "ja"
+
+
+async def test_a_language_remapped_to_google_is_translated_by_it_with_its_own_cache_key(
+    translator: Translator, settings: Settings
+) -> None:
+    """The cache keys stay distinct per provider entry, across kinds too."""
+    sarvam = route_translate()
+    google = route_google_translate("Rain keeps falling in Kerala")
+    first = await translate(translator)
+
+    remapped = malayalam_mapped_to("google-translate")
+    remapped["providers"]["google-translate"] = {"kind": "google_translate"}
+    write_languages(settings, remapped)
+    second = await translate(translator)
+
+    write_languages(settings, malayalam_mapped_to("sarvam-translate"))
+    third = await translate(translator)
+
+    assert (first.provider, first.cached) == ("sarvam-translate", False)
+    assert (second.provider, second.cached) == ("google-translate", False)
+    assert second.text == "Rain keeps falling in Kerala"
+    assert (third.provider, third.cached, third.text) == ("sarvam-translate", True, ENGLISH)
+    assert sarvam.call_count == 1
+    assert google.call_count == 1

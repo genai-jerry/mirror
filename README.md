@@ -119,6 +119,7 @@ next request and needs no restart.
 | `BACKEND_CONFIG_DIR` | The override directory. Default `./runtime-config`. |
 | `ADMIN_TOKEN` | Set it to switch the admin configuration endpoints on. They do not exist without it. |
 | `APP_TOKEN` | Optional. Set it to make the app send that token on every call (design decision D10). |
+| `GOOGLE_CLOUD_API_KEY` | Optional. The Google Cloud key that reads and translates Japanese. Without it a Japanese frame answers 502 `provider_error`. Never leaves the backend and appears in no log line or response. |
 
 Make both tokens long and of plain ASCII characters. A token with an accent in
 it is refused rather than accepted, because an HTTP header carries its bytes in

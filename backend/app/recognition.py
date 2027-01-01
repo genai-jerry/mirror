@@ -11,19 +11,51 @@ the file they edited.
 The entry comes with the client: the recognition timeout and the poll interval
 are optional fields of the provider entry, so the design's 12 seconds and 1
 second are configuration too.
+
+Which class reads is the entry's *kind*, looked up in the kind registry
+(`app.providers`), and so is the per-minute allowance its calls draw on: a
+Sarvam reader draws on `recognition_per_minute`, Google Vision on
+`google_vision_per_minute` (design decision D4). Nothing here names a provider.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Protocol
+
 from .config import ConfigError
 from .errors import ApiError
-from .languages import load_language_config_or_refuse, require_configured_source
-from .providers.sarvam_parse import SarvamParseClient
+from .languages import Provider, load_language_config_or_refuse, require_configured_source
+from .providers import ProviderRole, client_class, provider_kind
+from .providers.recognition_result import Recognition
 from .settings import Settings
 
 
-def recognition_client_for(source_language: str, settings: Settings) -> SarvamParseClient:
-    """The client configuration says reads `source_language` right now.
+class RecognitionClient(Protocol):
+    """What every reading client offers: one call that reads a cropped frame."""
+
+    provider_name: str
+
+    async def recognize(
+        self,
+        image: bytes,
+        *,
+        language: str | None,
+        filename: str = ...,
+        content_type: str = ...,
+    ) -> Recognition: ...
+
+
+@dataclass(frozen=True)
+class Reader:
+    """A reading client, and the budget field of the allowance its calls draw on."""
+
+    client: RecognitionClient
+    allowance: str
+
+
+def recognition_client_for(source_language: str, settings: Settings) -> Reader:
+    """The reader configuration says reads `source_language` right now.
 
     Raises `ApiError` with `unsupported_language` (400) when the language is
     not configured — the frame endpoint checks the pair before this, so that
@@ -36,4 +68,22 @@ def recognition_client_for(source_language: str, settings: Settings) -> SarvamPa
         provider = config.recognition_provider_for(source_language)
     except ConfigError as exc:  # pragma: no cover - parsing rejects this configuration
         raise ApiError(500, "invalid_configuration", str(exc)) from exc
-    return SarvamParseClient.from_provider_entry(provider.name, provider.entry, settings)
+    return recognition_client_for_entry(provider, settings)
+
+
+def recognition_client_for_entry(provider: Provider, settings: Settings) -> Reader:
+    """The reader for one provider entry, built from its kind's registry row.
+
+    The detection reader (the `detection` object of the languages file) is an
+    entry rather than a language, which is why this half stands on its own.
+    """
+    kind = provider_kind(provider.kind)
+    if kind is None or kind.role is not ProviderRole.READING or kind.allowance is None:
+        # pragma: no cover - parsing rejects this configuration
+        raise ApiError(
+            500,
+            "invalid_configuration",
+            f"Provider {provider.name} of kind {provider.kind} cannot read a frame.",
+        )
+    client = client_class(kind).from_provider_entry(provider.name, provider.entry, settings)
+    return Reader(client=client, allowance=kind.allowance)

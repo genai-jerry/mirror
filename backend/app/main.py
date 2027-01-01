@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from . import __version__
-from .budget import recognition_budget
+from .budget import RECOGNITION_LIMIT_FIELD, reading_budgets
 from .errors import ApiError, api_error_handler, error_body
 from .logging_setup import configure_logging, log_event, set_request_id
 from .routes import admin, frames, health, languages
@@ -42,8 +42,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.translator = Translator(resolved)
     # One budget per app: the allowance it counts is this whole process's share
     # of the recognition provider, shared across every user (design decision
-    # D8). A test builds its own app, so it starts with the allowance untouched.
-    app.state.recognition_budget = recognition_budget(resolved)
+    # D8). Each reading provider has its own (D4), keyed by its budget field. A
+    # test builds its own app, so it starts with every allowance untouched.
+    app.state.budgets = reading_budgets(resolved)
+    app.state.recognition_budget = app.state.budgets[RECOGNITION_LIMIT_FIELD]
     app.add_exception_handler(ApiError, api_error_handler)
 
     @app.middleware("http")
