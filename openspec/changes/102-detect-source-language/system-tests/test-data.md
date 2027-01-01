@@ -4,7 +4,7 @@ Epic: genai-jerry/mirror#102. Four synthetic sets used by the cases in `test-pla
 
 ## Loading
 
-Run from the repository root. These are the `test_data` commands in `.factory/profile.json`, with this epic's data directory as the last argument. The loader task (test data — load DS-1..DS-4) extends the loader for this epic's sets.
+Run from the repository root. These are the `test_data` commands in `.factory/profile.json`, with this epic's data directory as the last argument. The loader decides what a set loads into from its records: DS-2's records list source languages, so they are language configurations; this epic's DS-1, DS-3 and DS-4 are tester-side. Each DS-2 source carries its `detectable` flag, and `japanese` maps onto the shipped `google-vision` and `google-translate` entries.
 
 ```bash
 export ADMIN_TOKEN=...                      # the token the backend was started with
