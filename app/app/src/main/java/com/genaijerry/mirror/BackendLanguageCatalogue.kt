@@ -21,7 +21,8 @@ private const val LANGUAGES_PATH = "v1/languages"
  * The list of languages, read from the backend.
  *
  * `GET /v1/languages` answers `{"sources": [...], "targets": [...]}`, each
- * entry a code and a name. The backend checks its own configuration over
+ * entry a code and a name. A source may also carry `detectable`; a missing
+ * flag reads as false, so an older backend still gives a usable list. The backend checks its own configuration over
  * before it serves it, so anything this cannot read means a backend that is
  * broken or unreachable: it throws, and the picker says the languages are
  * unavailable rather than offering half a list.
@@ -84,7 +85,11 @@ private fun JSONObject.languageList(name: String): List<LanguageOption> {
     val entries: JSONArray = getJSONArray(name)
     return (0 until entries.length()).map { index ->
         val entry = entries.getJSONObject(index)
-        LanguageOption(code = entry.text("code"), name = entry.text("name"))
+        LanguageOption(
+            code = entry.text("code"),
+            name = entry.text("name"),
+            detectable = entry.optBoolean("detectable", false),
+        )
     }
 }
 

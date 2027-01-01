@@ -173,7 +173,7 @@ offers today, and nothing on screen selects an empty source yet.
 
 ## Task 7 — Detect as the default source in the picker
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #110
 - Depends on: Task 6 (the frame request with no source and the language

@@ -58,6 +58,24 @@ class BackendLanguageCatalogueTest {
     }
 
     @Test
+    fun the_detectable_flag_is_read_and_a_missing_flag_is_false() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).body(
+                """
+                {"sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": true},
+                             {"code": "ta-IN", "name": "Tamil", "detectable": false},
+                             {"code": "hi-IN", "name": "Hindi"}],
+                 "targets": [{"code": "en-IN", "name": "English"}]}
+                """.trimIndent(),
+            ).build(),
+        )
+
+        val read = catalogueUnderTest().catalogue()
+
+        assertEquals(listOf(true, false, false), read.sources.map { it.detectable })
+    }
+
+    @Test
     fun the_app_asks_the_languages_endpoint_under_the_base_url() = runTest {
         server.enqueue(emptyLists())
 

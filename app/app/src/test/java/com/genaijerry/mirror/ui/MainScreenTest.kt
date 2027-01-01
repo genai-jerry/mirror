@@ -89,9 +89,19 @@ class MainScreenTest {
 
     @Test
     fun the_screen_names_the_pair_in_force() {
-        screen(status = CameraPermissionStatus.Granted)
+        screen(
+            status = CameraPermissionStatus.Granted,
+            languages = loaded.copy(pair = LanguagePair(source = "ml-IN", target = "en-IN")),
+        )
 
         compose.onNodeWithText("Malayalam → English").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_screen_names_detect_when_it_is_the_source() {
+        screen(status = CameraPermissionStatus.Granted)
+
+        compose.onNodeWithText("Detect → English").assertIsDisplayed()
     }
 
     @Test

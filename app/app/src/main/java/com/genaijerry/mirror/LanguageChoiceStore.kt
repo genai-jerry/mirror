@@ -23,7 +23,7 @@ internal const val DETECT_STORED = "detect"
  *
  * It is written when they choose and read when the app opens, so the choice
  * survives closing the app. Nothing was chosen yet on a new install, and then
- * the pair is Malayalam to English ([LanguagePair.Default]). "Detect", a null
+ * the pair is "Detect" to English ([LanguagePair.Default]). "Detect", a null
  * source, is written as `detect` and read back as null.
  */
 class LanguageChoiceStore(private val preferences: DataStore<Preferences>) {
