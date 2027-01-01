@@ -25,8 +25,14 @@ data class LanguageCatalogue(
     val isEmpty: Boolean get() = sources.isEmpty() && targets.isEmpty()
 }
 
-/** The pair of languages this session translates between. */
-data class LanguagePair(val source: String, val target: String) {
+/**
+ * The pair of languages this session translates between.
+ *
+ * @param source the language the text is in, or null for "Detect": the frame
+ *   request then leaves the source out and the backend names the language
+ *   itself (the detect design, decision D7).
+ */
+data class LanguagePair(val source: String?, val target: String) {
     companion object {
         /** Malayalam to English — what a new install starts on, as the design says. */
         val Default = LanguagePair(source = "ml-IN", target = "en-IN")

@@ -65,7 +65,8 @@ fun LanguageBar(
             Text(
                 text = stringResource(
                     R.string.languages_pair,
-                    state.catalogue.nameOf(state.pair.source),
+                    state.pair.source?.let(state.catalogue::nameOf)
+                        ?: stringResource(R.string.languages_detect),
                     state.catalogue.nameOf(state.pair.target),
                 ),
                 style = MaterialTheme.typography.labelLarge,

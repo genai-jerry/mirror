@@ -152,7 +152,7 @@ stays in request memory and is discarded with the response.
 
 ## Task 6 — Frame request with no source and the language used in the answer
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #109
 - Depends on: Task 5 (the frame translation endpoint detects a missing

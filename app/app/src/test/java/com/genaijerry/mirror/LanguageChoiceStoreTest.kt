@@ -1,11 +1,14 @@
 package com.genaijerry.mirror
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -65,5 +68,54 @@ class LanguageChoiceStoreTest {
 
         assertEquals(LanguagePair.Default, pair)
         scope.cancel()
+    }
+
+    @Test
+    fun detect_is_still_chosen_the_next_time_the_app_opens() = runTest {
+        val file = choiceFile()
+        val chosen = LanguagePair(source = null, target = "en-IN")
+
+        val firstRun = CoroutineScope(Dispatchers.IO + Job())
+        choiceStore(file, firstRun).remember(chosen)
+        firstRun.cancel()
+        firstRun.coroutineContext.job.join()
+
+        val nextRun = CoroutineScope(Dispatchers.IO + Job())
+        val restored = choiceStore(file, nextRun).chosenPair()
+        nextRun.cancel()
+
+        assertEquals(chosen, restored)
+    }
+
+    @Test
+    fun detect_is_written_as_the_word_detect_under_the_source_key() = runTest {
+        val file = choiceFile()
+        val scope = CoroutineScope(Dispatchers.IO + Job())
+        val preferences = languagePreferences(scope) { file }
+
+        LanguageChoiceStore(preferences).remember(LanguagePair(source = null, target = "en-IN"))
+        val stored = preferences.data.first()
+        scope.cancel()
+
+        assertEquals("detect", stored[stringPreferencesKey("source_language")])
+    }
+
+    @Test
+    fun a_language_stored_before_detect_existed_is_still_read() = runTest {
+        val file = choiceFile()
+        val firstRun = CoroutineScope(Dispatchers.IO + Job())
+        val preferences = languagePreferences(firstRun) { file }
+        preferences.edit { stored ->
+            stored[stringPreferencesKey("source_language")] = "ml-IN"
+            stored[stringPreferencesKey("target_language")] = "en-IN"
+        }
+        firstRun.cancel()
+        firstRun.coroutineContext.job.join()
+
+        val nextRun = CoroutineScope(Dispatchers.IO + Job())
+        val restored = choiceStore(file, nextRun).chosenPair()
+        nextRun.cancel()
+
+        assertEquals(LanguagePair("ml-IN", "en-IN"), restored)
     }
 }

@@ -9,6 +9,7 @@
 
     <!-- The language picker. The names themselves come from the backend. -->
     <string name="languages_pair">%1$s → %2$s</string>
+    <string name="languages_detect">Detect</string>
     <string name="languages_title">Languages</string>
     <string name="languages_from">Translate from</string>
     <string name="languages_to">Translate to</string>

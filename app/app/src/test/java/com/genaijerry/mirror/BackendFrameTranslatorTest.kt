@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -50,12 +51,30 @@ class BackendFrameTranslatorTest {
         translation: String = "Kerala",
         hint: String = """{"x": 0.1, "y": 0.4, "width": 0.8, "height": 0.2}""",
         cached: Boolean = false,
-    ) = MockResponse.Builder().code(200).body(
-        """
-        {"recognized_text": "$recognized", "translated_text": "$translation",
-         "region_hint": $hint, "cached": $cached}
-        """.trimIndent(),
-    ).build()
+        source: String? = null,
+    ): MockResponse {
+        // source is raw JSON ("\"ja-JP\"" or "null"); null leaves the field out, as an older backend does.
+        val sourceField = if (source == null) "" else ", \"source_language\": $source"
+        return MockResponse.Builder().code(200).body(
+            """
+            {"recognized_text": "$recognized", "translated_text": "$translation",
+             "region_hint": $hint, "cached": $cached$sourceField}
+            """.trimIndent(),
+        ).build()
+    }
+
+    private fun refused(status: Int, body: String) =
+        MockResponse.Builder().code(status).body(body).build()
+
+    /** What the translator threw, or a failure when it threw nothing. */
+    private suspend fun failureOf(translator: BackendFrameTranslator): Throwable {
+        try {
+            translator.translate(aCropOf(NormalizedRect.CENTRE))
+        } catch (failure: Throwable) {
+            return failure
+        }
+        throw AssertionError("the translator answered instead of throwing")
+    }
 
     @Test
     fun the_crop_and_the_chosen_pair_are_posted_to_the_frame_endpoint() = runTest {
@@ -222,5 +241,100 @@ class BackendFrameTranslatorTest {
         server.enqueue(MockResponse.Builder().code(200).body("<html>a proxy page</html>").build())
 
         translatorUnderTest().translate(aCropOf(NormalizedRect.CENTRE))
+    }
+
+    @Test
+    fun a_pair_set_to_detect_sends_only_the_target_language() = runTest {
+        server.enqueue(translated())
+
+        translatorUnderTest(pair = LanguagePair(source = null, target = "en-IN"))
+            .translate(aCropOf(NormalizedRect.CENTRE))
+
+        val sent = server.takeRequest().body!!.utf8()
+        assertFalse("a source was sent with Detect", sent.contains("""name="source_language""""))
+        assertTrue(sent.contains("""name="target_language""""))
+        assertTrue(sent.contains("en-IN"))
+        assertTrue(sent.contains("""name="image""""))
+    }
+
+    @Test
+    fun the_language_the_backend_used_comes_back_with_the_translation() = runTest {
+        server.enqueue(translated(source = "\"ja-JP\""))
+
+        val answer = translatorUnderTest(pair = LanguagePair(null, "en-IN"))
+            .translate(aCropOf(NormalizedRect.CENTRE))
+
+        assertEquals("ja-JP", answer.sourceLanguage)
+    }
+
+    @Test
+    fun a_blank_frame_sent_with_detect_names_no_language() = runTest {
+        server.enqueue(translated(recognized = "", translation = "", hint = "null", source = "null"))
+
+        val answer = translatorUnderTest(pair = LanguagePair(null, "en-IN"))
+            .translate(aCropOf(NormalizedRect.CENTRE))
+
+        assertTrue(answer.isBlank)
+        assertNull(answer.sourceLanguage)
+    }
+
+    @Test
+    fun an_older_backend_that_names_no_language_still_translates() = runTest {
+        server.enqueue(translated())
+
+        val answer = translatorUnderTest().translate(aCropOf(NormalizedRect.CENTRE))
+
+        assertEquals("Kerala", answer.translatedText)
+        assertNull(answer.sourceLanguage)
+    }
+
+    @Test
+    fun a_language_the_backend_could_not_detect_is_told_apart_by_its_code() = runTest {
+        server.enqueue(
+            refused(
+                422,
+                """{"error": {"code": "language_not_detected", "message": "No match."}}""",
+            ),
+        )
+
+        val failure = failureOf(translatorUnderTest(pair = LanguagePair(null, "en-IN")))
+
+        assertTrue("got $failure", failure is LanguageNotDetected)
+        // Still an IOException, so every existing failed-cycle path holds.
+        assertTrue(failure is IOException)
+    }
+
+    @Test
+    fun a_422_with_another_code_is_an_ordinary_failed_cycle() = runTest {
+        server.enqueue(
+            refused(422, """{"error": {"code": "something_else", "message": "No."}}"""),
+        )
+
+        val failure = failureOf(translatorUnderTest())
+
+        assertTrue(failure is IOException)
+        assertFalse(failure is LanguageNotDetected)
+    }
+
+    @Test
+    fun a_spent_allowance_is_not_read_as_could_not_detect() = runTest {
+        server.enqueue(
+            refused(429, """{"error": {"code": "budget_exhausted", "message": "Try later."}}"""),
+        )
+
+        val failure = failureOf(translatorUnderTest(pair = LanguagePair(null, "en-IN")))
+
+        assertTrue(failure is IOException)
+        assertNotEquals(LanguageNotDetected::class, failure::class)
+    }
+
+    @Test
+    fun an_error_body_that_is_not_json_is_an_ordinary_failed_cycle() = runTest {
+        server.enqueue(refused(422, "<html>a proxy page</html>"))
+
+        val failure = failureOf(translatorUnderTest())
+
+        assertTrue(failure is IOException)
+        assertFalse(failure is LanguageNotDetected)
     }
 }

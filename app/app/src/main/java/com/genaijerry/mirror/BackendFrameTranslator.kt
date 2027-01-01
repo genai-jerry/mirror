@@ -29,6 +29,9 @@ private const val IMAGE_FIELD = "image"
 private const val SOURCE_FIELD = "source_language"
 private const val TARGET_FIELD = "target_language"
 
+/** The error code the backend answers when it cannot name a frame's language. */
+private const val LANGUAGE_NOT_DETECTED = "language_not_detected"
+
 /** What the crop is called in the form. The backend names its own anyway. */
 private const val IMAGE_FILENAME = "frame.jpg"
 
@@ -65,25 +68,40 @@ class BackendFrameTranslator(
         withContext(Dispatchers.IO) {
             calls.newCall(frameRequest(crop, languages())).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw IOException("The backend answered $FRAMES_PATH with ${response.code}")
+                    throw frameFailure(response.code, response.body.string())
                 }
                 parseFrameTranslation(response.body.string())
             }
         }
 
-    private fun frameRequest(crop: FrameCrop, pair: LanguagePair): Request =
-        Request.Builder()
+    /** A null source ("Detect") leaves the source field out of the form altogether. */
+    private fun frameRequest(crop: FrameCrop, pair: LanguagePair): Request {
+        val form = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(IMAGE_FIELD, IMAGE_FILENAME, crop.jpeg.toRequestBody(JPEG))
+        pair.source?.let { form.addFormDataPart(SOURCE_FIELD, it) }
+        form.addFormDataPart(TARGET_FIELD, pair.target)
+        return Request.Builder()
             .url(url)
-            .post(
-                MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart(IMAGE_FIELD, IMAGE_FILENAME, crop.jpeg.toRequestBody(JPEG))
-                    .addFormDataPart(SOURCE_FIELD, pair.source)
-                    .addFormDataPart(TARGET_FIELD, pair.target)
-                    .build(),
-            )
+            .post(form.build())
             .signedWith(appToken)
             .build()
+    }
+}
+
+/**
+ * The exception for one non-200 answer: [LanguageNotDetected] when the error
+ * body's code says the language could not be told, a plain [IOException] for
+ * everything else — including a body that cannot be read.
+ */
+internal fun frameFailure(status: Int, body: String): IOException {
+    val message = "The backend answered $FRAMES_PATH with $status"
+    val code = try {
+        JSONObject(body).optJSONObject("error")?.optString("code")
+    } catch (_: JSONException) {
+        null
+    }
+    return if (code == LANGUAGE_NOT_DETECTED) LanguageNotDetected(message) else IOException(message)
 }
 
 /**
@@ -116,10 +134,17 @@ internal fun parseFrameTranslation(body: String): FrameTranslation =
             translatedText = payload.getString("translated_text"),
             regionHint = payload.regionHint(),
             cached = payload.optBoolean("cached", false),
+            sourceLanguage = payload.sourceLanguage(),
         )
     } catch (failure: JSONException) {
         throw IOException("The backend's translation of a frame could not be read", failure)
     }
+
+/** The language the backend used; missing (an older backend), null or empty is null. */
+private fun JSONObject.sourceLanguage(): String? {
+    if (!has("source_language") || isNull("source_language")) return null
+    return getString("source_language").ifBlank { null }
+}
 
 private fun JSONObject.regionHint(): NormalizedRect? {
     if (!has("region_hint") || isNull("region_hint")) return null
