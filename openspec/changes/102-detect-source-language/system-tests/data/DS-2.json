@@ -1,0 +1,68 @@
+{
+  "set": "DS-2",
+  "name": "Language configuration sets",
+  "synthetic": true,
+  "how_to_use": "Apply one set with the load command in test-data.md under Loading. A set is a whole languages file; the provider entries come from the shipped configuration.",
+  "records": [
+    {
+      "id": "baseline",
+      "source_languages": ["ja-JP", "ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ja-JP": true, "ml-IN": true },
+      "providers": {
+        "ja-JP": { "recognition": "japanese", "translation": "japanese" },
+        "ml-IN": { "recognition": "sarvam", "translation": "sarvam" }
+      },
+      "note": "The shipped configuration: Japanese and Malayalam, both detectable."
+    },
+    {
+      "id": "ml-only",
+      "source_languages": ["ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ml-IN": true },
+      "providers": { "ml-IN": { "recognition": "sarvam", "translation": "sarvam" } },
+      "note": "Japanese is absent. The operator then adds it (set japanese-added) through the admin endpoint."
+    },
+    {
+      "id": "japanese-added",
+      "source_languages": ["ja-JP", "ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ja-JP": true, "ml-IN": true },
+      "providers": {
+        "ja-JP": { "recognition": "japanese", "translation": "japanese" },
+        "ml-IN": { "recognition": "sarvam", "translation": "sarvam" }
+      }
+    },
+    {
+      "id": "japanese-not-detectable",
+      "source_languages": ["ja-JP", "ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ja-JP": false, "ml-IN": true },
+      "providers": {
+        "ja-JP": { "recognition": "japanese", "translation": "japanese" },
+        "ml-IN": { "recognition": "sarvam", "translation": "sarvam" }
+      }
+    },
+    {
+      "id": "none-detectable",
+      "source_languages": ["ja-JP", "ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ja-JP": false, "ml-IN": false },
+      "providers": {
+        "ja-JP": { "recognition": "japanese", "translation": "japanese" },
+        "ml-IN": { "recognition": "sarvam", "translation": "sarvam" }
+      }
+    },
+    {
+      "id": "provider-change",
+      "source_languages": ["ja-JP", "ml-IN"],
+      "target_languages": ["en-IN"],
+      "detectable": { "ja-JP": true, "ml-IN": true },
+      "providers": {
+        "ja-JP": { "recognition": "japanese", "translation": "japanese" },
+        "ml-IN": { "recognition": "sarvam", "translation": "sarvam-alt" }
+      },
+      "note": "sarvam-alt is the alternate Sarvam translation entry. The backend log names it."
+    }
+  ]
+}

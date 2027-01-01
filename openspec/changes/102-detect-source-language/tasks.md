@@ -254,6 +254,16 @@ app's size, is the design's decision; this task carries it out. What the
 finder reads is still thrown away: only its rectangles are used. The finder
 keeps finding Malayalam text as it does today.
 
+## Task 11 — Test data loader (#115)
+
+- [ ] Status: planned
+- Repo: genai-jerry/mirror
+- Sub-issue: #115
+- Depends on: Task 1 (the detectable flag and the provider kinds in the languages configuration), Task 3 (recognition and translation choose the provider by its kind, and Japanese is shipped)
+- Serves scenarios: none (system test support)
+
+Make `backend/scripts/test_data.py` load this epic's data sets (DS-2 language configuration sets, with the detectable flag and the Japanese provider) into a running backend and remove them again, idempotently. DS-1, DS-3 and DS-4 are tester-side. Exempt from the ~10-task cap.
+
 ## Scenario coverage
 
 Every scenario in `specs/` maps to at least one task:
