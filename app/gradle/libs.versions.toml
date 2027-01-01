@@ -36,9 +36,12 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
-# The on-device text locator. It only says where text is; Sarvam reads it
-# (design decision D4).
+# The on-device text locators. They only say where text is; the backend reads
+# it (design decision D4). The Latin model finds Malayalam text, the Japanese
+# one kana and kanji (detect-source-language design decision D8). Both are
+# bundled, so they work offline on first launch.
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-text-recognition-japanese = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitTextRecognition" }
 
 # The chosen language pair outlives one run of the app, so it is written to
 # disk through DataStore.

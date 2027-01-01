@@ -240,7 +240,7 @@ message and its button are strings in the app's strings file.
 
 ## Task 10 — The phone finds Japanese text
 
-- [ ] Status: planned
+- [x] Status: done
 - Repo: genai-jerry/mirror
 - Sub-issue: #113
 - Depends on: nothing

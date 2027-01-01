@@ -9,6 +9,7 @@ import androidx.core.graphics.scale
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.ByteArrayOutputStream
 
@@ -20,27 +21,35 @@ private const val TAG = "CameraTextAnalyzer"
  * It does the two device-side jobs of this task at once, because both need
  * every frame:
  *
- *  - it asks the on-device recognizer **where** text is and tells the
+ *  - it asks the on-device recognizers **where** text is and tells the
  *    [tracker], frame by frame, so the anchor follows the text;
  *  - it keeps the newest frame, so a refresh cycle can cut the anchor's
  *    rectangle out of a real picture.
  *
- * What the recognizer *reads* is thrown away. Only its rectangles are used:
- * the reading is Sarvam's job, through the backend (design decision D4).
+ * There are two recognizers (design decision D8 of the detect-source-language
+ * change): the Latin one, which finds Malayalam text, and the Japanese one,
+ * which finds kana and kanji. Each frame goes through both, one after the
+ * other, and the tracker is told once, with the rectangles of both.
+ *
+ * What the recognizers *read* is thrown away. Only their rectangles are used:
+ * the reading is the backend's job (design decision D4).
  */
 class CameraTextAnalyzer(
     private val tracker: TextRegionTracker,
-    openRecognizer: () -> TextRecognizer = {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    openRecognizers: () -> List<TextRecognizer> = {
+        listOf(
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS),
+            TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()),
+        )
     },
 ) : ImageAnalysis.Analyzer, FrameCropSource, AutoCloseable {
 
     /**
      * Opened on the first frame, not in the constructor: a screen that never
      * gets a frame — a phone with no usable camera, a unit test — never loads
-     * the recognizer at all.
+     * the recognizers at all.
      */
-    private val lazyRecognizer: Lazy<TextRecognizer> = lazy(openRecognizer)
+    private val lazyRecognizers: Lazy<List<TextRecognizer>> = lazy(openRecognizers)
 
     /**
      * The newest frame, turned the way a person holds the phone. Written by
@@ -61,26 +70,40 @@ class CameraTextAnalyzer(
         }
         newestFrame = upright
 
-        try {
-            lazyRecognizer.value.process(InputImage.fromBitmap(upright, 0))
-                .addOnSuccessListener { text ->
-                    tracker.onTextLocated(
-                        text.textBlocks.mapNotNull { block ->
-                            block.boundingBox?.asNormalized(upright.width, upright.height)
-                        },
-                    )
-                }
-                .addOnFailureListener { failure ->
-                    // A frame the recognizer cannot handle counts as a frame
-                    // with no text in it, which is what engages the
-                    // middle-of-the-view fallback.
-                    Log.w(TAG, "The text recognizer refused a frame", failure)
-                    tracker.onTextLocated(emptyList())
-                }
-                .addOnCompleteListener { image.close() }
+        val recognizers = try {
+            lazyRecognizers.value
         } catch (failure: Throwable) {
-            Log.w(TAG, "The text recognizer could not be started", failure)
+            Log.w(TAG, "The text recognizers could not be opened", failure)
             image.close()
+            return
+        }
+
+        val input = InputImage.fromBitmap(upright, 0)
+        val locators = recognizers.map { recognizer ->
+            RegionLocator { onFound, onFailed ->
+                recognizer.process(input).addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        onFound(
+                            task.result.textBlocks.mapNotNull { block ->
+                                block.boundingBox?.asNormalized(upright.width, upright.height)
+                            },
+                        )
+                    } else {
+                        onFailed(task.exception ?: IllegalStateException("cancelled"))
+                    }
+                }
+            }
+        }
+
+        locateOneAfterAnother(locators) { regions ->
+            // A recognizer that refused the frame counted as one that found no
+            // text, so a frame both refuse reaches the tracker as a frame with
+            // no text, which is what engages the middle-of-the-view fallback.
+            try {
+                tracker.onTextLocated(regions)
+            } finally {
+                image.close()
+            }
         }
     }
 
@@ -110,10 +133,64 @@ class CameraTextAnalyzer(
 
     override fun close() {
         newestFrame = null
-        if (!lazyRecognizer.isInitialized()) return
-        runCatching { lazyRecognizer.value.close() }
-            .onFailure { Log.w(TAG, "The text recognizer did not close cleanly", it) }
+        if (!lazyRecognizers.isInitialized()) return
+        lazyRecognizers.value.forEach { recognizer ->
+            runCatching { recognizer.close() }
+                .onFailure { Log.w(TAG, "A text recognizer did not close cleanly", it) }
+        }
     }
+}
+
+/**
+ * One recognizer's search of one frame. It answers exactly once: [onFound]
+ * with the rectangles it found, or [onFailed] when it could not search.
+ */
+internal fun interface RegionLocator {
+    fun locate(onFound: (List<NormalizedRect>) -> Unit, onFailed: (Throwable) -> Unit)
+}
+
+/**
+ * Runs [locators] one after the other, never two at once, and calls
+ * [onFinished] exactly once, after the last, with every rectangle they found
+ * joined in order. A locator that fails, or throws while starting, counts as
+ * one that found no text, so the others' rectangles still get through.
+ *
+ * Internal so the unit suite can drive it with fake recognizers: the real
+ * ones need ML Kit's native library and a camera frame.
+ */
+internal fun locateOneAfterAnother(
+    locators: List<RegionLocator>,
+    onFinished: (List<NormalizedRect>) -> Unit,
+) {
+    val found = mutableListOf<NormalizedRect>()
+
+    fun next(index: Int) {
+        if (index == locators.size) {
+            onFinished(found.toList())
+            return
+        }
+        var answered = false
+        fun answerOnce(regions: List<NormalizedRect>) {
+            if (answered) return
+            answered = true
+            found += regions
+            next(index + 1)
+        }
+        try {
+            locators[index].locate(
+                { regions -> answerOnce(regions) },
+                { failure ->
+                    Log.w(TAG, "A text recognizer refused a frame", failure)
+                    answerOnce(emptyList())
+                },
+            )
+        } catch (failure: Throwable) {
+            Log.w(TAG, "A text recognizer could not be started", failure)
+            answerOnce(emptyList())
+        }
+    }
+
+    next(0)
 }
 
 /** This frame turned [rotationDegrees] clockwise, so its text reads level. */

@@ -236,6 +236,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.okhttp)
 
