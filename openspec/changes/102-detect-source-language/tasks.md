@@ -100,7 +100,7 @@ provider entry, as today.
 
 ## Task 4 — Source language detector
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #107
 - Depends on: Task 1 (the detectable flag and the provider kinds in the

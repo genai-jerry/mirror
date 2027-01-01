@@ -21,6 +21,9 @@
       "name": "English"
     }
   ],
+  "detection": {
+    "recognition_provider": "google-vision"
+  },
   "providers": {
     "sarvam-parse": {
       "kind": "sarvam_parse"

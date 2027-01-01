@@ -85,6 +85,11 @@ class LanguageConfig:
     sources: tuple[SourceLanguage, ...] = ()
     targets: tuple[TargetLanguage, ...] = ()
     providers: Mapping[str, Provider] = field(default_factory=dict)
+    #: The reader detection uses (the file's `detection.recognition_provider`):
+    #: an entry whose kind reads a frame without being told its language (design
+    #: D2). `None` when the file has no `detection` object, which is allowed only
+    #: while no source is detectable (design D6).
+    detection_provider: Provider | None = None
 
     def source(self, code: str) -> SourceLanguage | None:
         return _by_code(self.sources, code)
@@ -200,11 +205,41 @@ def parse_language_config(raw: Mapping[str, Any]) -> LanguageConfig:
     if not isinstance(raw, Mapping):
         raise ConfigError("the language configuration must be a JSON object")
     providers = _parse_providers(raw.get("providers", {}))
+    sources = _parse_sources(raw.get("sources", []), providers)
+    detection_provider = _parse_detection(raw.get("detection"), providers)
+    if detection_provider is None and any(item.detectable for item in sources):
+        raise ConfigError(
+            "a source language is marked detectable, so detection needs a recognition_provider"
+        )
     return LanguageConfig(
-        sources=_parse_sources(raw.get("sources", []), providers),
+        sources=sources,
         targets=_parse_targets(raw.get("targets", [])),
         providers=providers,
+        detection_provider=detection_provider,
     )
+
+
+def _parse_detection(raw: Any, providers: Mapping[str, Provider]) -> Provider | None:
+    """The `detection` object: which reader detection uses, or `None` when absent.
+
+    The reader has to be a kind that reads a frame without a language (design
+    D2) — a Sarvam reader must be told the language first, so it cannot detect.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ConfigError("detection must be a JSON object")
+    name = _text(raw, "recognition_provider", "detection")
+    provider = providers.get(name)
+    if provider is None:
+        raise ConfigError(f"detection names recognition_provider {name}, which is not in providers")
+    kind = PROVIDER_KINDS[provider.kind]
+    if kind.role is not ProviderRole.READING or not kind.reads_without_language:
+        raise ConfigError(
+            f"detection names recognition_provider {name}, whose kind {provider.kind} "
+            "cannot read a frame without being told its language"
+        )
+    return provider
 
 
 def _parse_providers(raw: Any) -> dict[str, Provider]:
