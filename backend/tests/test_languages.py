@@ -22,7 +22,7 @@ from app.main import create_app
 from app.settings import Settings
 
 SHIPPED_ANSWER = {
-    "sources": [{"code": "ml-IN", "name": "Malayalam"}],
+    "sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": True}],
     "targets": [{"code": "en-IN", "name": "English"}],
 }
 
@@ -82,8 +82,9 @@ def test_a_language_added_in_configuration_needs_no_restart(
 
     assert client.get("/v1/languages").json() == {
         "sources": [
-            {"code": "ml-IN", "name": "Malayalam"},
-            {"code": "ta-IN", "name": "Tamil"},
+            # The override says nothing of detection, so nothing in it is detectable.
+            {"code": "ml-IN", "name": "Malayalam", "detectable": False},
+            {"code": "ta-IN", "name": "Tamil", "detectable": False},
         ],
         "targets": [{"code": "en-IN", "name": "English"}],
     }
@@ -117,7 +118,7 @@ def test_an_empty_configuration_answers_with_empty_lists(
     [
         pytest.param({"sources": "ml-IN"}, id="sources is not a list"),
         pytest.param(
-            {"sources": [{"code": "ml-IN", "name": "Malayalam"}]},
+            {"sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": True}]},
             id="a source names no provider",
         ),
     ],
@@ -347,16 +348,16 @@ def test_a_configuration_with_nothing_in_it_is_allowed() -> None:
                         "code": "ml-IN",
                         "name": "Malayalam",
                         "recognition_provider": "p",
-                        "translation_provider": "p",
+                        "translation_provider": "t",
                     },
                     {
                         "code": "ML-in",
                         "name": "Malayalam again",
                         "recognition_provider": "p",
-                        "translation_provider": "p",
+                        "translation_provider": "t",
                     },
                 ],
-                "providers": {"p": {"kind": "sarvam_parse"}},
+                "providers": {"p": {"kind": "sarvam_parse"}, "t": {"kind": "sarvam_translate"}},
             },
             "configured twice",
             id="the same language twice, spelled differently",
@@ -388,6 +389,61 @@ def test_a_configuration_with_nothing_in_it_is_allowed() -> None:
             "needs a non-empty model",
             id="a provider whose model is not text",
         ),
+        pytest.param(
+            {"providers": {"mystery-ocr": {"kind": "no_such_kind"}}},
+            "provider mystery-ocr has kind no_such_kind, which this backend does not know",
+            id="a provider of a kind this backend does not know",
+        ),
+        pytest.param(
+            {
+                "sources": [
+                    {
+                        "code": "ml-IN",
+                        "name": "Malayalam",
+                        "recognition_provider": "sarvam-translate",
+                        "translation_provider": "sarvam-translate",
+                    }
+                ],
+                "providers": {"sarvam-translate": {"kind": "sarvam_translate"}},
+            },
+            "recognition_provider sarvam-translate, whose kind sarvam_translate "
+            "does not do reading",
+            id="a source read by an entry that only translates",
+        ),
+        pytest.param(
+            {
+                "sources": [
+                    {
+                        "code": "ml-IN",
+                        "name": "Malayalam",
+                        "recognition_provider": "sarvam-parse",
+                        "translation_provider": "sarvam-parse",
+                    }
+                ],
+                "providers": {"sarvam-parse": {"kind": "sarvam_parse"}},
+            },
+            "translation_provider sarvam-parse, whose kind sarvam_parse does not do translation",
+            id="a source translated by an entry that only reads",
+        ),
+        pytest.param(
+            {
+                "sources": [
+                    {
+                        "code": "ml-IN",
+                        "name": "Malayalam",
+                        "detectable": "yes",
+                        "recognition_provider": "sarvam-parse",
+                        "translation_provider": "sarvam-translate",
+                    }
+                ],
+                "providers": {
+                    "sarvam-parse": {"kind": "sarvam_parse"},
+                    "sarvam-translate": {"kind": "sarvam_translate"},
+                },
+            },
+            "needs detectable to be true or false",
+            id="a detectable flag that is not true or false",
+        ),
     ],
 )
 def test_the_parser_says_what_is_wrong(raw: dict[str, Any], expected: str) -> None:
@@ -400,3 +456,80 @@ def test_the_shipped_file_is_one_the_parser_accepts(settings: Settings) -> None:
     config = load_language_config(settings)
 
     assert config.picker_payload() == SHIPPED_ANSWER
+
+
+def _one_source(**extra: Any) -> dict[str, Any]:
+    return {
+        "sources": [
+            {
+                "code": "ml-IN",
+                "name": "Malayalam",
+                "recognition_provider": "sarvam-parse",
+                "translation_provider": "sarvam-translate",
+                **extra,
+            }
+        ],
+        "targets": [{"code": "en-IN", "name": "English"}],
+        "providers": {
+            "sarvam-parse": {"kind": "sarvam_parse"},
+            "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},
+        },
+    }
+
+
+def test_a_source_that_does_not_say_is_not_detectable() -> None:
+    """D6: a file written before the flag existed detects nothing."""
+    config = parse_language_config(_one_source())
+
+    assert config.source("ml-IN") is not None
+    assert config.source("ml-IN").detectable is False
+    assert config.detectable_sources() == ()
+
+
+def test_only_the_sources_marked_detectable_are_detectable() -> None:
+    raw = _one_source(detectable=True)
+    raw["sources"].append(
+        {
+            "code": "ta-IN",
+            "name": "Tamil",
+            "detectable": False,
+            "recognition_provider": "sarvam-parse",
+            "translation_provider": "sarvam-translate",
+        }
+    )
+
+    config = parse_language_config(raw)
+
+    assert [item.code for item in config.detectable_sources()] == ["ml-IN"]
+
+
+def test_the_picker_payload_says_whether_each_source_can_be_detected() -> None:
+    raw = _one_source(detectable=True)
+    raw["sources"].append(
+        {
+            "code": "ta-IN",
+            "name": "Tamil",
+            "recognition_provider": "sarvam-parse",
+            "translation_provider": "sarvam-translate",
+        }
+    )
+
+    assert parse_language_config(raw).picker_payload()["sources"] == [
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ta-IN", "name": "Tamil", "detectable": False},
+    ]
+
+
+def test_the_shipped_file_marks_malayalam_detectable(client: TestClient) -> None:
+    assert client.get("/v1/languages").json()["sources"] == [
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
+    ]
+
+
+def test_a_language_not_detectable_is_still_served_as_a_source() -> None:
+    """The flag matters only to detection: a person may still send the language."""
+    config = parse_language_config(_one_source(detectable=False))
+
+    require_configured_pair(config, "ml-IN", "en-IN")
+    assert config.recognition_provider_for("ml-IN").name == "sarvam-parse"
+    assert config.translation_provider_for("ml-IN").name == "sarvam-translate"

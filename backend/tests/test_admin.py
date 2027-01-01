@@ -134,9 +134,28 @@ def test_a_stored_languages_file_changes_the_answer_with_no_restart(
     assert stored.status_code == 200
     assert stored.json() == {"status": "stored", "name": "languages"}
     assert admin_client.get("/v1/languages").json() == {
-        "sources": [{"code": "ta-IN", "name": "Tamil"}],
+        "sources": [{"code": "ta-IN", "name": "Tamil", "detectable": False}],
         "targets": [{"code": "en-IN", "name": "English"}],
     }
+
+
+def test_a_language_an_operator_marks_detectable_is_listed_as_detectable(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """Adding a new source language: the detectable flag rides along to the picker."""
+    tamil_detectable = json.loads(json.dumps(LANGUAGES_WITH_TAMIL))
+    tamil_detectable["sources"][0]["detectable"] = True
+
+    stored = admin_client.put(
+        "/v1/admin/config/languages", headers=admin_headers, json=tamil_detectable
+    )
+
+    assert stored.status_code == 200
+    assert admin_client.get("/v1/languages").json()["sources"] == [
+        {"code": "ta-IN", "name": "Tamil", "detectable": True}
+    ]
+    detectable = load_language_config(admin_settings).detectable_sources()
+    assert [item.code for item in detectable] == ["ta-IN"]
 
 
 def test_storing_the_same_file_twice_leaves_the_same_configuration(
@@ -169,8 +188,41 @@ def test_a_languages_file_the_service_cannot_use_is_not_stored(
     assert "recognition_provider" in response.json()["error"]["message"]
     assert not (admin_settings.config_dir / "languages.json").exists()
     assert admin_client.get("/v1/languages").json()["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam"}
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
     ]
+
+
+def test_a_languages_file_naming_an_unknown_provider_kind_is_refused(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """ST-15 with DS-3's record: the file is refused and the configuration in force stays."""
+    unknown_kind = {
+        "sources": [
+            {
+                "code": "ja-JP",
+                "name": "Japanese",
+                "detectable": True,
+                "recognition_provider": "mystery-ocr",
+                "translation_provider": "mystery-ocr",
+            }
+        ],
+        "targets": [{"code": "en-IN", "name": "English"}],
+        "providers": {"mystery-ocr": {"kind": "no_such_kind"}},
+    }
+    before = admin_client.get("/v1/languages").json()
+
+    response = admin_client.put(
+        "/v1/admin/config/languages", headers=admin_headers, json=unknown_kind
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_configuration"
+    assert "no_such_kind" in response.json()["error"]["message"]
+    assert not (admin_settings.config_dir / "languages.json").exists()
+    assert admin_client.get("/v1/languages").json() == before
+    assert load_language_config(admin_settings).recognition_provider_for("ml-IN").name == (
+        "sarvam-parse"
+    )
 
 
 @pytest.mark.parametrize(
@@ -240,7 +292,7 @@ def test_a_provider_stored_by_an_operator_is_used_from_the_next_read(
     assert translation.model == "sarvam-translate:v1"
     # The picker is unchanged: a provider change is not a language change.
     assert admin_client.get("/v1/languages").json() == {
-        "sources": [{"code": "ml-IN", "name": "Malayalam"}],
+        "sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": True}],
         "targets": [{"code": "en-IN", "name": "English"}],
     }
 
@@ -325,7 +377,7 @@ def test_removing_the_overrides_restores_the_shipped_configuration(
         "removed": ["budget.json", "languages.json"],
     }
     assert admin_client.get("/v1/languages").json()["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam"}
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
     ]
     assert load_config("budget", admin_settings)["recognition_per_minute"] == 60
 
