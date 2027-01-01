@@ -258,6 +258,29 @@ class BackendFrameTranslatorTest {
     }
 
     @Test
+    fun picking_a_source_after_detect_sends_that_source_with_later_frames() = runTest {
+        var pair = LanguagePair(source = null, target = "en-IN")
+        val translator = BackendFrameTranslator(
+            languages = { pair },
+            baseUrl = server.url("/").toString(),
+            appToken = "",
+        )
+        server.enqueue(translated(source = "\"ta-IN\""))
+        server.enqueue(translated(source = "\"ml-IN\""))
+
+        translator.translate(aCropOf(NormalizedRect.CENTRE))
+        val detected = server.takeRequest().body!!.utf8()
+        pair = LanguagePair(source = "ml-IN", target = "en-IN")
+        val answer = translator.translate(aCropOf(NormalizedRect.CENTRE))
+        val overridden = server.takeRequest().body!!.utf8()
+
+        assertFalse(detected.contains("""name="source_language""""))
+        assertTrue("the picked source was not sent", overridden.contains("""name="source_language""""))
+        assertTrue(overridden.contains("ml-IN"))
+        assertEquals("ml-IN", answer.sourceLanguage)
+    }
+
+    @Test
     fun the_language_the_backend_used_comes_back_with_the_translation() = runTest {
         server.enqueue(translated(source = "\"ja-JP\""))
 
