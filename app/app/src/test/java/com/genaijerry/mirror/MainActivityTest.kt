@@ -55,7 +55,26 @@ class MainActivityTest {
     fun the_languages_are_read_from_the_backend_when_the_app_opens() {
         compose.waitUntil(WAIT_MILLIS) { app.catalogues.reads >= 1 }
 
-        compose.onNodeWithText("Malayalam → English").assertIsDisplayed()
+        // A fresh install starts on "Detect".
+        compose.onNodeWithText("Detect → English").assertIsDisplayed()
+    }
+
+    @Test
+    fun detect_chosen_in_the_picker_survives_recreating_the_activity() {
+        compose.waitUntil(WAIT_MILLIS) { app.catalogues.reads >= 1 }
+        compose.onNodeWithTag(LanguagePickerTags.OPEN).performClick()
+        compose.onNodeWithTag(LanguagePickerTags.source("ml-IN")).performClick()
+        compose.waitUntil(WAIT_MILLIS) { app.languages.pair.source == "ml-IN" }
+
+        compose.onNodeWithTag(LanguagePickerTags.DETECT).performClick()
+        compose.waitUntil(WAIT_MILLIS) { app.languages.pair.source == null }
+        compose.onNodeWithTag(LanguagePickerTags.CLOSE).performClick()
+
+        // The activity is built again, and reads the stored choice on the way in.
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Detect → English").assertIsDisplayed()
     }
 
     @Test

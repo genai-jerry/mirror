@@ -97,6 +97,39 @@ class LanguageSelectionTest {
     }
 
     @Test
+    fun a_fresh_install_starts_on_detect() = runTest {
+        val languages = selection()
+
+        languages.start()
+
+        assertEquals(LanguagePair(source = null, target = "en-IN"), languages.pair)
+    }
+
+    @Test
+    fun malayalam_chosen_before_detect_existed_is_kept_after_the_update() = runTest {
+        // What the app before this change wrote when a person chose Malayalam.
+        choices.remember(LanguagePair(source = "ml-IN", target = "en-IN"))
+
+        val languages = selection()
+        languages.start()
+
+        assertEquals(LanguagePair(source = "ml-IN", target = "en-IN"), languages.pair)
+    }
+
+    @Test
+    fun choosing_detect_after_a_language_is_what_the_next_run_starts_on() = runTest {
+        val first = selection()
+        first.start()
+        first.choose(LanguagePair(source = "ml-IN", target = "en-IN"))
+
+        first.choose(LanguagePair(source = null, target = "en-IN"))
+
+        val again = selection()
+        again.start()
+        assertEquals(LanguagePair(source = null, target = "en-IN"), again.pair)
+    }
+
+    @Test
     fun a_backend_that_cannot_be_read_says_so_and_offers_nothing() = runTest {
         backend.failure = IOException("no backend here")
         val languages = selection()

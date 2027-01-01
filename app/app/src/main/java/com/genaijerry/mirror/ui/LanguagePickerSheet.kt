@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.genaijerry.mirror.LanguageOption
 import com.genaijerry.mirror.LanguagePair
 import com.genaijerry.mirror.LanguagePickerState
 import com.genaijerry.mirror.LanguagesStatus
@@ -35,6 +34,9 @@ object LanguagePickerTags {
     const val LOADING = "picker.loading"
     const val UNAVAILABLE = "picker.unavailable"
     const val CLOSE = "picker.close"
+
+    /** The "Detect" row, listed first under "Translate from". */
+    const val DETECT = "picker.source.detect"
 
     fun source(code: String) = "picker.source.$code"
 
@@ -113,9 +115,17 @@ fun LanguagePickerSheet(
                         ),
                     ) {
                         SectionHeading(stringResource(R.string.languages_from))
+                        // "Detect" comes first: the backend names the language
+                        // itself. The configured sources follow as manual choices.
+                        ChoiceRow(
+                            name = stringResource(R.string.languages_detect),
+                            chosen = state.pair.source == null,
+                            tag = LanguagePickerTags.DETECT,
+                            onClick = { onChoose(state.pair.copy(source = null)) },
+                        )
                         state.catalogue.sources.forEach { option ->
-                            LanguageRow(
-                                option = option,
+                            ChoiceRow(
+                                name = option.name,
                                 chosen = option.code == state.pair.source,
                                 tag = LanguagePickerTags.source(option.code),
                                 onClick = { onChoose(state.pair.copy(source = option.code)) },
@@ -123,8 +133,8 @@ fun LanguagePickerSheet(
                         }
                         SectionHeading(stringResource(R.string.languages_to))
                         state.catalogue.targets.forEach { option ->
-                            LanguageRow(
-                                option = option,
+                            ChoiceRow(
+                                name = option.name,
                                 chosen = option.code == state.pair.target,
                                 tag = LanguagePickerTags.target(option.code),
                                 onClick = { onChoose(state.pair.copy(target = option.code)) },
@@ -170,8 +180,8 @@ private fun SectionHeading(text: String) {
 }
 
 @Composable
-private fun LanguageRow(
-    option: LanguageOption,
+private fun ChoiceRow(
+    name: String,
     chosen: Boolean,
     tag: String,
     onClick: () -> Unit,
@@ -185,7 +195,7 @@ private fun LanguageRow(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = option.name,
+            text = name,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
         )

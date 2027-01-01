@@ -27,13 +27,13 @@ class LanguageChoiceStoreTest {
     private fun choiceFile() = File(folder.root, "language-choice.preferences_pb")
 
     @Test
-    fun a_new_install_starts_on_malayalam_to_english() = runTest {
+    fun a_new_install_starts_on_detect_to_english() = runTest {
         val scope = CoroutineScope(Dispatchers.IO + Job())
 
         val pair = choiceStore(choiceFile(), scope).chosenPair()
 
         assertEquals(LanguagePair.Default, pair)
-        assertEquals(LanguagePair("ml-IN", "en-IN"), pair)
+        assertEquals(LanguagePair(source = null, target = "en-IN"), pair)
         scope.cancel()
     }
 

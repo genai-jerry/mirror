@@ -7,11 +7,21 @@ package com.genaijerry.mirror
  * None of it is written into the app: the backend's `GET /v1/languages`
  * answers from configuration (design decision D6), so a language an operator
  * adds appears in the picker with no app release. The only thing fixed here is
- * which pair a brand-new install starts on.
+ * which pair a brand-new install starts on: "Detect" to English.
  */
 
-/** One language the picker offers: the code the backend uses, and its name. */
-data class LanguageOption(val code: String, val name: String)
+/**
+ * One language the picker offers: the code the backend uses, and its name.
+ *
+ * @param detectable whether the backend may name this language itself when
+ *   the source is "Detect". It is read from the list but changes nothing the
+ *   picker offers: a language not marked detectable is still a manual choice.
+ */
+data class LanguageOption(
+    val code: String,
+    val name: String,
+    val detectable: Boolean = false,
+)
 
 /** Everything the picker offers right now, exactly as the backend listed it. */
 data class LanguageCatalogue(
@@ -34,8 +44,12 @@ data class LanguageCatalogue(
  */
 data class LanguagePair(val source: String?, val target: String) {
     companion object {
-        /** Malayalam to English — what a new install starts on, as the design says. */
-        val Default = LanguagePair(source = "ml-IN", target = "en-IN")
+        /**
+         * "Detect" to English — what a new install starts on (the detect
+         * design, decision D7). A choice stored before "Detect" existed is
+         * kept; only an install with nothing stored starts here.
+         */
+        val Default = LanguagePair(source = null, target = "en-IN")
     }
 }
 
