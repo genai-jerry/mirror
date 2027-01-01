@@ -78,7 +78,7 @@ module yet; the next task wires it in.
 
 ## Task 3 — Recognition and translation choose the provider by its kind, and Japanese is shipped
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #106
 - Depends on: Task 2 (the Japanese provider client)

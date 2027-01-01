@@ -44,6 +44,9 @@ BUDGET_FIELDS = (*BUDGET_COUNTS, "max_wait_seconds")
 #: cache existed — and the system test data loader's low-budget set — is still
 #: a whole file.
 BUDGET_OPTIONAL_SECONDS = ("translation_cache_seconds",)
+#: Counts a budget file may leave out. Google Vision's allowance arrived after
+#: files were already stored, so a file without it keeps the default of 60.
+BUDGET_OPTIONAL_COUNTS = ("google_vision_per_minute",)
 
 
 @router.put("/config/languages")
@@ -119,7 +122,8 @@ def _refused(name: str, exc: ConfigError) -> ApiError:
 
 def _check_budget(payload: dict[str, Any]) -> None:
     """Every field the budget file holds, each one a number the budget can use."""
-    unknown = sorted(set(payload) - set(BUDGET_FIELDS) - set(BUDGET_OPTIONAL_SECONDS))
+    known = {*BUDGET_FIELDS, *BUDGET_OPTIONAL_SECONDS, *BUDGET_OPTIONAL_COUNTS}
+    unknown = sorted(set(payload) - known)
     if unknown:
         raise ConfigError(f"{', '.join(unknown)} is not part of the budget configuration")
     missing = [name for name in BUDGET_FIELDS if name not in payload]
@@ -128,7 +132,9 @@ def _check_budget(payload: dict[str, Any]) -> None:
             f"a whole budget file needs {', '.join(missing)} as well — "
             "an override replaces the shipped file rather than adding to it"
         )
-    for name in BUDGET_COUNTS:
+    for name in (*BUDGET_COUNTS, *BUDGET_OPTIONAL_COUNTS):
+        if name not in payload:
+            continue
         value = payload[name]
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ConfigError(f"{name} must be a whole number of calls, at least 1")

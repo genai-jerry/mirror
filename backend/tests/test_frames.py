@@ -29,6 +29,10 @@ from app.main import create_app
 from app.settings import Settings
 from app.translation_cache import normalise
 from app.uploads import MAX_IMAGE_BYTES
+from tests.test_google_translate import ENGLISH as JAPANESE_IN_ENGLISH
+from tests.test_google_translate import TRANSLATE_URL as GOOGLE_TRANSLATE_URL
+from tests.test_google_translate import route_translate as route_google_translate
+from tests.test_google_vision import ANNOTATE_URL, SIGN, route_annotate
 from tests.test_images import png
 from tests.test_sarvam_parse import (
     HEADLINE,
@@ -378,7 +382,8 @@ def test_a_deferred_frame_is_answered_once_the_allowance_comes_back(
     route_translate()
     budget_file(settings, recognition_per_minute=1, max_wait_seconds=30)
     app = create_app(settings)
-    app.state.recognition_budget = recognition_budget(settings, window_seconds=0.05)
+    short = recognition_budget(settings, window_seconds=0.05)
+    app.state.recognition_budget = app.state.budgets["recognition_per_minute"] = short
 
     with TestClient(app) as client:
         configure_logging()
@@ -447,3 +452,186 @@ def test_a_call_carrying_the_app_token_is_answered(settings: Settings) -> None:
 
     assert allowed.status_code == 200
     assert allowed.json()["translated_text"] == ENGLISH
+
+
+# --- The provider is chosen by its kind (Japanese is shipped) -------------
+
+
+def test_a_japanese_frame_is_read_by_google_vision_and_translated_by_google(
+    client: TestClient,
+) -> None:
+    """Language configuration / Japanese is shipped, with a source sent."""
+    annotate = route_annotate()
+    translate = route_google_translate()
+
+    response = post(client, source_language="ja-JP")
+
+    assert response.status_code == 200
+    assert response.json()["recognized_text"] == SIGN
+    assert response.json()["translated_text"] == JAPANESE_IN_ENGLISH
+    assert annotate.call_count == 1
+    assert translate.call_count == 1
+    sent = json.loads(annotate.calls.last.request.content)
+    assert sent["requests"][0]["imageContext"] == {"languageHints": ["ja"]}
+    assert calls_to(PARSE_URL) == 0, "Sarvam reads no Japanese"
+    assert calls_to(TRANSLATE_URL) == 0
+
+
+def test_a_malayalam_frame_still_goes_to_sarvam(client: TestClient) -> None:
+    route_sarvam()
+    route_translate()
+    annotate = respx.post(ANNOTATE_URL)
+    google = respx.post(GOOGLE_TRANSLATE_URL)
+
+    assert post(client).status_code == 200
+    assert calls_to(PARSE_URL) == 1
+    assert calls_to(TRANSLATE_URL) == 1
+    assert annotate.call_count == 0
+    assert google.call_count == 0
+
+
+def test_an_operator_mapping_malayalam_to_google_translation_is_obeyed_next_request(
+    client: TestClient, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Language configuration / Provider changed for a language, to the new kind."""
+    route_sarvam()
+    route_translate()
+    google = route_google_translate("Rain continues in Kerala, said Google")
+    configure_logging()
+
+    first = post(client)
+    write_override(
+        "languages",
+        {
+            "sources": [
+                {
+                    "code": "ml-IN",
+                    "name": "Malayalam",
+                    "recognition_provider": "sarvam-parse",
+                    "translation_provider": "google-translate",
+                }
+            ],
+            "targets": [{"code": "en-IN", "name": "English"}],
+            "providers": {
+                "sarvam-parse": {"kind": "sarvam_parse"},
+                "google-translate": {"kind": "google_translate"},
+            },
+        },
+        settings,
+    )
+    second = post(client)
+
+    assert first.json()["translated_text"] == ENGLISH
+    assert second.json()["translated_text"] == "Rain continues in Kerala, said Google"
+    assert second.json()["cached"] is False, "the new entry does not inherit the old one's answers"
+    assert google.call_count == 1
+    assert calls_to(TRANSLATE_URL) == 1
+    calls = [line for line in lines(capsys.readouterr().out) if line["event"] == "translation.call"]
+    assert [line["provider"] for line in calls] == ["sarvam-translate", "google-translate"]
+
+
+def test_japanese_added_through_the_admin_endpoint_is_translated_on_the_next_frame(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """Language configuration / Japanese added by configuration, with a source sent."""
+    annotate = route_annotate()
+    google = route_google_translate()
+    languages_file(admin_settings)
+
+    before = post(admin_client, source_language="ja-JP")
+    stored = admin_client.put(
+        "/v1/admin/config/languages",
+        headers=admin_headers,
+        json={
+            "sources": [
+                {
+                    "code": "ml-IN",
+                    "name": "Malayalam",
+                    "recognition_provider": "sarvam-parse",
+                    "translation_provider": "sarvam-translate",
+                },
+                {
+                    "code": "ja-JP",
+                    "name": "Japanese",
+                    "detectable": True,
+                    "recognition_provider": "google-vision",
+                    "translation_provider": "google-translate",
+                },
+            ],
+            "targets": [{"code": "en-IN", "name": "English"}],
+            "providers": {
+                "sarvam-parse": {"kind": "sarvam_parse"},
+                "sarvam-translate": {"kind": "sarvam_translate", "model": "mayura:v1"},
+                "google-vision": {"kind": "google_vision"},
+                "google-translate": {"kind": "google_translate"},
+            },
+        },
+    )
+    after = post(admin_client, source_language="ja-JP")
+
+    assert before.status_code == 400
+    assert before.json()["error"]["code"] == "unsupported_language"
+    assert stored.status_code == 200
+    assert after.status_code == 200
+    assert after.json()["recognized_text"] == SIGN
+    assert after.json()["translated_text"] == JAPANESE_IN_ENGLISH
+    assert "region_hint" in after.json()
+    assert annotate.call_count == 1, "the refused frame cost no Google call"
+    assert google.call_count == 1
+    assert calls_to(PARSE_URL) == 0
+
+
+def test_a_japanese_frame_draws_on_googles_allowance_not_sarvams(
+    client: TestClient, settings: Settings
+) -> None:
+    """D4: spending Google's allowance leaves Sarvam's untouched, and the other way."""
+    route_annotate()
+    route_google_translate()
+    route_sarvam()
+    route_translate()
+    budget_file(settings, recognition_per_minute=1, google_vision_per_minute=1, max_wait_seconds=0)
+
+    assert post(client, source_language="ja-JP").status_code == 200
+    refused = post(client, source_language="ja-JP")
+    malayalam = post(client)
+
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "budget_exhausted"
+    assert "Google Vision" in refused.json()["error"]["message"]
+    assert malayalam.status_code == 200, "Sarvam's allowance was not spent by Japanese"
+    budgets = client.app.state.budgets
+    assert budgets["google_vision_per_minute"].granted_in_window() == 1
+    assert budgets["recognition_per_minute"].granted_in_window() == 1
+
+
+def test_googles_deferred_request_is_logged_under_its_own_event(
+    client: TestClient, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    route_annotate()
+    route_google_translate()
+    budget_file(settings, google_vision_per_minute=1, max_wait_seconds=0)
+    configure_logging()
+
+    post(client, source_language="ja-JP")
+    post(client, source_language="ja-JP")
+
+    written = events(capsys.readouterr().out)
+    assert "google_vision.deferred" in written
+    assert "recognition.deferred" not in written
+
+
+def test_a_japanese_frame_without_the_google_key_is_a_provider_error(
+    settings: Settings,
+) -> None:
+    """Google key missing: Japanese answers 502, Malayalam with a source still works."""
+    route_sarvam()
+    route_translate()
+    keyless = replace(settings, google_api_key=None)
+
+    with TestClient(create_app(keyless)) as client:
+        japanese = post(client, source_language="ja-JP")
+        malayalam = post(client)
+
+    assert japanese.status_code == 502
+    assert japanese.json()["error"]["code"] == "provider_error"
+    assert malayalam.status_code == 200

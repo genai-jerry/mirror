@@ -25,7 +25,14 @@ value the budget cannot use is named rather than guessed at; the admin surface
 checks a whole file before it stores one, so only a file put into the override
 directory by hand arrives here wrong.
 
-One application holds one budget (`app.state.recognition_budget`), and the
+Each reading provider has an allowance of its own, because each has its own
+limit and its own bill (design decision D4): Sarvam's reader draws on
+`recognition_per_minute`, Google Vision's on `google_vision_per_minute`. The
+kind registry (`app.providers`) says which field a kind draws on; this module
+has one factory per field (`BUDGET_FACTORIES`).
+
+One application holds one budget per field (`app.state.budgets`, with
+`app.state.recognition_budget` still naming Sarvam's), and the
 service runs as one process in v1 — that is what makes the allowance shared
 across every user rather than per request. Scaling out means moving this count
 out of process, which the design names as a later change. Nothing here takes a
@@ -59,10 +66,14 @@ WINDOW_SECONDS = 60.0
 RECOGNITION_LIMIT_FIELD = "recognition_per_minute"
 RECOGNITION_DEFERRED_EVENT = "recognition.deferred"
 
+GOOGLE_VISION_LIMIT_FIELD = "google_vision_per_minute"
+GOOGLE_VISION_DEFERRED_EVENT = "google_vision.deferred"
+
 #: What the shipped `budget.json` says, for a hand-written override file that
 #: leaves a value out — an override replaces the shipped file rather than
 #: merging into it, so the value has to come from somewhere.
 DEFAULT_RECOGNITION_PER_MINUTE = 60
+DEFAULT_GOOGLE_VISION_PER_MINUTE = 60
 DEFAULT_MAX_WAIT_SECONDS = 15.0
 
 
@@ -242,6 +253,48 @@ def recognition_budget(settings: Settings, **overrides: Any) -> RateBudget:
         deferred_event=RECOGNITION_DEFERRED_EVENT,
         **overrides,
     )
+
+
+def google_vision_budget(settings: Settings, **overrides: Any) -> RateBudget:
+    """The budget every outgoing Google Vision reading call draws on (D4)."""
+    return RateBudget(
+        settings,
+        name="Google Vision recognition",
+        limit_field=GOOGLE_VISION_LIMIT_FIELD,
+        default_limit=DEFAULT_GOOGLE_VISION_PER_MINUTE,
+        deferred_event=GOOGLE_VISION_DEFERRED_EVENT,
+        **overrides,
+    )
+
+
+#: One factory per budget field a reading kind may draw on.
+BUDGET_FACTORIES: Mapping[str, Callable[..., RateBudget]] = {
+    RECOGNITION_LIMIT_FIELD: recognition_budget,
+    GOOGLE_VISION_LIMIT_FIELD: google_vision_budget,
+}
+
+
+def reading_budgets(settings: Settings) -> dict[str, RateBudget]:
+    """Every reading allowance an application holds, keyed by its budget field."""
+    return {field: factory(settings) for field, factory in BUDGET_FACTORIES.items()}
+
+
+def budget_for(request: Request, field: str) -> RateBudget:
+    """The allowance this app holds for budget field `field`.
+
+    A reading kind names its field in the kind registry, and every such field
+    has a factory above, so a missing one is a registry row without a budget:
+    a mistake in this code, not in an operator's file.
+    """
+    budgets: dict[str, RateBudget] = request.app.state.budgets
+    budget = budgets.get(field)
+    if budget is None:  # pragma: no cover - every registry allowance has a factory
+        raise ApiError(
+            500,
+            "invalid_configuration",
+            f"The backend holds no allowance named {field}.",
+        )
+    return budget
 
 
 def recognition_budget_of(request: Request) -> RateBudget:

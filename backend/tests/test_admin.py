@@ -188,7 +188,8 @@ def test_a_languages_file_the_service_cannot_use_is_not_stored(
     assert "recognition_provider" in response.json()["error"]["message"]
     assert not (admin_settings.config_dir / "languages.json").exists()
     assert admin_client.get("/v1/languages").json()["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ja-JP", "name": "Japanese", "detectable": True},
     ]
 
 
@@ -292,7 +293,10 @@ def test_a_provider_stored_by_an_operator_is_used_from_the_next_read(
     assert translation.model == "sarvam-translate:v1"
     # The picker is unchanged: a provider change is not a language change.
     assert admin_client.get("/v1/languages").json() == {
-        "sources": [{"code": "ml-IN", "name": "Malayalam", "detectable": True}],
+        "sources": [
+            {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+            {"code": "ja-JP", "name": "Japanese", "detectable": True},
+        ],
         "targets": [{"code": "en-IN", "name": "English"}],
     }
 
@@ -308,6 +312,17 @@ def test_a_stored_budget_file_is_what_the_backend_reads(
 
     assert response.json() == {"status": "stored", "name": "budget"}
     assert load_config("budget", admin_settings) == LOW_BUDGET
+
+
+def test_a_budget_file_may_set_googles_allowance(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    payload = {**LOW_BUDGET, "google_vision_per_minute": 5}
+
+    response = admin_client.put("/v1/admin/config/budget", headers=admin_headers, json=payload)
+
+    assert response.status_code == 200
+    assert load_config("budget", admin_settings)["google_vision_per_minute"] == 5
 
 
 @pytest.mark.parametrize(
@@ -337,6 +352,16 @@ def test_a_stored_budget_file_is_what_the_backend_reads(
             {**LOW_BUDGET, "translation_per_minute": 2.5},
             "whole number of calls",
             id="a fraction of a call",
+        ),
+        pytest.param(
+            {**LOW_BUDGET, "google_vision_per_minute": 0},
+            "at least 1",
+            id="no Google calls at all",
+        ),
+        pytest.param(
+            {**LOW_BUDGET, "google_vision_per_minute": "sixty"},
+            "whole number of calls",
+            id="a Google count that is not a number",
         ),
         pytest.param(
             {**LOW_BUDGET, "max_wait_seconds": -1},
@@ -377,7 +402,8 @@ def test_removing_the_overrides_restores_the_shipped_configuration(
         "removed": ["budget.json", "languages.json"],
     }
     assert admin_client.get("/v1/languages").json()["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam", "detectable": True}
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ja-JP", "name": "Japanese", "detectable": True},
     ]
     assert load_config("budget", admin_settings)["recognition_per_minute"] == 60
 
