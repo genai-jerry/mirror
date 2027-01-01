@@ -29,6 +29,7 @@ from app.main import create_app
 from app.settings import Settings
 from app.translation_cache import normalise
 from app.uploads import MAX_IMAGE_BYTES
+from tests.test_budget import Clock
 from tests.test_images import png
 from tests.test_sarvam_parse import (
     HEADLINE,
@@ -371,14 +372,18 @@ def test_a_deferred_frame_is_answered_once_the_allowance_comes_back(
     request no time to wait (`max_wait_seconds=0`), so it proves the refusal.
     Here the second frame may wait, and does: it is deferred, the slot comes
     back when the oldest call leaves the minute, and the frame is then answered
-    — the shape of ST-6, with the minute shortened to a twentieth of a second
-    as `test_budget.py` shortens it.
+    — the shape of ST-6.
+
+    The budget runs on `test_budget.py`'s fake clock, which moves only when the
+    budget waits. On a real clock a slow first request could outlast the
+    window, and the second frame would then never be deferred at all.
     """
     route_sarvam()
     route_translate()
-    budget_file(settings, recognition_per_minute=1, max_wait_seconds=30)
+    budget_file(settings, recognition_per_minute=1, max_wait_seconds=90)
     app = create_app(settings)
-    app.state.recognition_budget = recognition_budget(settings, window_seconds=0.05)
+    clock = Clock()
+    app.state.recognition_budget = recognition_budget(settings, monotonic=clock, sleep=clock.sleep)
 
     with TestClient(app) as client:
         configure_logging()
@@ -389,6 +394,7 @@ def test_a_deferred_frame_is_answered_once_the_allowance_comes_back(
     assert waited.json()["recognized_text"] == RECOGNIZED
     assert calls_to(PARSE_URL) == 2, "the deferred call went out after the slot came back"
     assert "recognition.deferred" in events(capsys.readouterr().out)
+    assert clock.now == 60.0, "the frame waited exactly until the first call left the minute"
 
 
 # --- The 504 and 502 of the contract ---------------------------------------
