@@ -198,7 +198,7 @@ language bar above the camera names "Detect" when it is the source.
 
 ## Task 8 — Overlay label naming the language used
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #111
 - Depends on: Task 6 (the frame request with no source and the language

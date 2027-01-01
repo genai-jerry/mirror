@@ -3,6 +3,7 @@ package com.genaijerry.mirror.ui
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -127,6 +128,21 @@ class MainScreenTest {
         )
 
         compose.onNodeWithText("Kerala").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_overlay_label_takes_the_name_from_the_languages_the_picker_holds() {
+        screen(
+            status = CameraPermissionStatus.Granted,
+            overlay = TranslatedOverlay(
+                text = "Kerala",
+                region = SOME_TEXT,
+                sourceLanguage = "ml-IN",
+            ),
+            cameraContent = { Text("camera") },
+        )
+
+        compose.onNodeWithTag(TranslatedOverlayTags.LABEL).assertTextEquals("From Malayalam")
     }
 
     @Test

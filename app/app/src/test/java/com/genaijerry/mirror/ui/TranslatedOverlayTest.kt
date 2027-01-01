@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.DpRect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.genaijerry.mirror.LanguageCatalogue
+import com.genaijerry.mirror.LanguageOption
 import com.genaijerry.mirror.NormalizedRect
 import com.genaijerry.mirror.TranslatedOverlay
 import kotlin.math.abs
@@ -30,10 +33,15 @@ class TranslatedOverlayTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun overlay(showing: TranslatedOverlay?) {
+    private fun overlay(
+        showing: TranslatedOverlay?,
+        languageName: (String) -> String = KNOWN_LANGUAGES::nameOf,
+    ) {
         compose.setContent {
             MirrorTheme {
-                Box(modifier = Modifier.fillMaxSize()) { TranslatedOverlayLayer(showing) }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TranslatedOverlayLayer(showing, languageName = languageName)
+                }
             }
         }
     }
@@ -88,12 +96,87 @@ class TranslatedOverlayTest {
         compose.onNodeWithText("A long sentence about Kerala").assertIsDisplayed()
     }
 
+    @Test
+    fun the_label_names_the_language_the_backend_read() {
+        overlay(
+            TranslatedOverlay(
+                text = "Exit",
+                region = BAND_ACROSS_THE_MIDDLE,
+                sourceLanguage = "ja-JP",
+            ),
+        )
+
+        compose.onNodeWithTag(TranslatedOverlayTags.LABEL).assertTextEquals("From Japanese")
+        compose.onNodeWithText("Exit").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_label_names_a_language_the_person_chose_the_same_way() {
+        overlay(
+            TranslatedOverlay(
+                text = "Kerala",
+                region = BAND_ACROSS_THE_MIDDLE,
+                sourceLanguage = "ml-IN",
+            ),
+        )
+
+        compose.onNodeWithTag(TranslatedOverlayTags.LABEL).assertTextEquals("From Malayalam")
+    }
+
+    @Test
+    fun a_code_the_languages_list_does_not_name_is_shown_as_the_code() {
+        overlay(
+            TranslatedOverlay(
+                text = "Hello",
+                region = BAND_ACROSS_THE_MIDDLE,
+                sourceLanguage = "ko-KR",
+            ),
+        )
+
+        compose.onNodeWithTag(TranslatedOverlayTags.LABEL).assertTextEquals("From ko-KR")
+    }
+
+    @Test
+    fun an_overlay_with_no_language_named_has_no_label() {
+        overlay(TranslatedOverlay(text = "Kerala", region = BAND_ACROSS_THE_MIDDLE))
+
+        compose.onNodeWithTag(TranslatedOverlayTags.LABEL).assertDoesNotExist()
+        compose.onNodeWithText("Kerala").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_label_sits_inside_the_overlay_above_the_translation() {
+        overlay(
+            TranslatedOverlay(
+                text = "Exit",
+                region = BAND_ACROSS_THE_MIDDLE,
+                sourceLanguage = "ja-JP",
+            ),
+        )
+
+        val backing = drawnOverlay()
+        val label = compose.onNodeWithTag(TranslatedOverlayTags.LABEL).getUnclippedBoundsInRoot()
+        val text = compose.onNodeWithText("Exit").getUnclippedBoundsInRoot()
+        assertTrue("the label is outside the overlay", label.top >= backing.top)
+        assertTrue("the label is outside the overlay", label.bottom <= backing.bottom)
+        assertTrue("the label is not above the translation", label.bottom <= text.top)
+    }
+
     private fun assertNear(expected: Float, actual: Float) = assertTrue(
         "expected about $expected, found $actual",
         abs(expected - actual) <= TOLERANCE_DP,
     )
 
     private companion object {
+        /** The languages list the picker holds, as the shipped configuration names them. */
+        val KNOWN_LANGUAGES = LanguageCatalogue(
+            sources = listOf(
+                LanguageOption("ml-IN", "Malayalam"),
+                LanguageOption("ja-JP", "Japanese"),
+            ),
+            targets = listOf(LanguageOption("en-IN", "English")),
+        )
+
         /** A fifth in from the left, halfway down, most of the way across. */
         val BAND_ACROSS_THE_MIDDLE =
             NormalizedRect(x = 0.2f, y = 0.5f, width = 0.6f, height = 0.1f)
