@@ -139,6 +139,25 @@ def test_a_stored_languages_file_changes_the_answer_with_no_restart(
     }
 
 
+def test_a_language_an_operator_marks_detectable_is_listed_as_detectable(
+    admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
+) -> None:
+    """Adding a new source language: the detectable flag rides along to the picker."""
+    tamil_detectable = json.loads(json.dumps(LANGUAGES_WITH_TAMIL))
+    tamil_detectable["sources"][0]["detectable"] = True
+
+    stored = admin_client.put(
+        "/v1/admin/config/languages", headers=admin_headers, json=tamil_detectable
+    )
+
+    assert stored.status_code == 200
+    assert admin_client.get("/v1/languages").json()["sources"] == [
+        {"code": "ta-IN", "name": "Tamil", "detectable": True}
+    ]
+    detectable = load_language_config(admin_settings).detectable_sources()
+    assert [item.code for item in detectable] == ["ta-IN"]
+
+
 def test_storing_the_same_file_twice_leaves_the_same_configuration(
     admin_client: TestClient, admin_headers: dict[str, str], admin_settings: Settings
 ) -> None:
