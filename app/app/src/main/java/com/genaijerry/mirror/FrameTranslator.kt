@@ -1,5 +1,7 @@
 package com.genaijerry.mirror
 
+import java.io.IOException
+
 /**
  * One cropped picture of the text, ready to be sent on.
  *
@@ -22,12 +24,16 @@ class FrameCrop(val jpeg: ByteArray, val region: NormalizedRect) {
  * @param regionHint where in the crop the text was read, or null when the
  *   backend read no text at all. A crop of a blank wall comes back with both
  *   texts empty, no hint and a 200: it is an answer, not a failure.
+ * @param sourceLanguage the language the backend used, sent or detected, as
+ *   configuration spells its code. Null for a blank frame sent with no
+ *   source, and for an older backend that does not name it.
  */
 data class FrameTranslation(
     val recognizedText: String,
     val translatedText: String,
     val regionHint: NormalizedRect?,
     val cached: Boolean,
+    val sourceLanguage: String? = null,
 ) {
     /** True when the backend read no text in the crop — the blank wall. */
     val isBlank: Boolean get() = translatedText.isBlank()
@@ -45,3 +51,13 @@ data class FrameTranslation(
 fun interface FrameTranslator {
     suspend fun translate(crop: FrameCrop): FrameTranslation
 }
+
+/**
+ * The backend could not tell which language a frame sent with no source is in
+ * (422 `language_not_detected`, the detect design's decision D5).
+ *
+ * It is an [IOException] like every other failed cycle, so everything that
+ * already treats a failure as "keep the last overlay" is unchanged; only code
+ * that wants to say so on screen needs to tell it apart.
+ */
+class LanguageNotDetected(message: String) : IOException(message)

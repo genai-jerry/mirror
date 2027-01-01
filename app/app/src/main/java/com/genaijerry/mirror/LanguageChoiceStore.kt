@@ -15,12 +15,16 @@ import kotlinx.coroutines.flow.first
 private val SOURCE = stringPreferencesKey("source_language")
 private val TARGET = stringPreferencesKey("target_language")
 
+/** What "Detect" is stored as under the source key (the detect design, decision D7). */
+internal const val DETECT_STORED = "detect"
+
 /**
  * The pair of languages a person last chose, kept on disk.
  *
  * It is written when they choose and read when the app opens, so the choice
  * survives closing the app. Nothing was chosen yet on a new install, and then
- * the pair is Malayalam to English ([LanguagePair.Default]).
+ * the pair is Malayalam to English ([LanguagePair.Default]). "Detect", a null
+ * source, is written as `detect` and read back as null.
  */
 class LanguageChoiceStore(private val preferences: DataStore<Preferences>) {
 
@@ -32,14 +36,14 @@ class LanguageChoiceStore(private val preferences: DataStore<Preferences>) {
         return if (source.isNullOrBlank() || target.isNullOrBlank()) {
             LanguagePair.Default
         } else {
-            LanguagePair(source = source, target = target)
+            LanguagePair(source = source.takeUnless { it == DETECT_STORED }, target = target)
         }
     }
 
     /** Remember this pair for the next time the app opens. */
     suspend fun remember(pair: LanguagePair) {
         preferences.edit { stored ->
-            stored[SOURCE] = pair.source
+            stored[SOURCE] = pair.source ?: DETECT_STORED
             stored[TARGET] = pair.target
         }
     }
