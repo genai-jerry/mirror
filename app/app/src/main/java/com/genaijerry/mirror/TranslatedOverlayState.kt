@@ -22,9 +22,11 @@ data class TranslatedOverlay(val text: String, val region: NormalizedRect)
  *  - A cycle **is still running.** Nothing happens — which is the whole point.
  *    No blank, no spinner, no error.
  *  - A cycle **fails**: the backend is down, slow, out of recognition
- *    allowance, or refuses the language pair. Nothing happens here either,
- *    because nothing tells this class about a failure at all. The overlay
- *    outlives the outage and catches up on the first cycle that succeeds.
+ *    allowance, or refuses the language pair. The overlay does not change:
+ *    it outlives the outage and catches up on the first cycle that succeeds.
+ *    The one failure the person is told about is the backend saying it could
+ *    not tell which language the text is in ([LanguageNotDetected]): that
+ *    raises [notDetected], and the overlay still stays.
  *  - A cycle **finishes with no text** — the camera is on a blank wall. That
  *    clears the overlay, because there is nothing there to translate any more.
  *
@@ -38,6 +40,15 @@ class TranslatedOverlayState {
         private set
 
     /**
+     * True while the screen should say the backend could not tell which
+     * language the text is in (design decision D10). Only [failed] with a
+     * [LanguageNotDetected] raises it; the next answer of any kind, or the
+     * person choosing a language, lowers it.
+     */
+    var notDetected: Boolean by mutableStateOf(false)
+        private set
+
+    /**
      * The rectangle the showing overlay's crop was cut from. [reanchor]
      * measures the move against it, so it is kept beside the overlay and
      * replaced whenever the overlay moves.
@@ -46,6 +57,7 @@ class TranslatedOverlayState {
 
     /** A cycle finished: show what the backend read, or clear a blank wall. */
     fun show(crop: FrameCrop, translation: FrameTranslation) {
+        notDetected = false
         if (translation.isBlank) {
             forget()
             return
@@ -57,6 +69,21 @@ class TranslatedOverlayState {
             // the crop: the crop itself is then the best place to point at.
             region = translation.regionHint?.let { crop.region.inside(it) } ?: crop.region,
         )
+    }
+
+    /**
+     * A cycle failed. The overlay is left exactly as it is; only the backend
+     * saying it could not detect the language raises [notDetected]. Every
+     * other failure — a timeout, a refused language, a spent allowance —
+     * changes nothing on screen.
+     */
+    fun failed(failure: Throwable) {
+        if (failure is LanguageNotDetected) notDetected = true
+    }
+
+    /** The person has acted on the could-not-detect message: stop showing it. */
+    fun dismissNotDetected() {
+        notDetected = false
     }
 
     /**

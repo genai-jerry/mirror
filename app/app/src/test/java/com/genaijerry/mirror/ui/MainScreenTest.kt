@@ -43,6 +43,7 @@ class MainScreenTest {
         onClosePicker: () -> Unit = {},
         onChooseLanguages: (LanguagePair) -> Unit = {},
         overlay: TranslatedOverlay? = null,
+        notDetected: Boolean = false,
         cameraContent: @Composable () -> Unit = {},
     ) {
         compose.setContent {
@@ -57,6 +58,7 @@ class MainScreenTest {
                     onChooseLanguages = onChooseLanguages,
                     overlay = overlay,
                     cameraContent = cameraContent,
+                    notDetected = notDetected,
                 )
             }
         }
@@ -147,6 +149,43 @@ class MainScreenTest {
         )
 
         compose.onNodeWithTag(TranslatedOverlayTags.TEXT).assertDoesNotExist()
+    }
+
+    @Test
+    fun no_could_not_detect_message_shows_while_detection_is_fine() {
+        screen(status = CameraPermissionStatus.Granted)
+
+        compose.onNodeWithTag(MainScreenTags.NOT_DETECTED).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_language_that_could_not_be_detected_shows_the_message_beside_the_overlay() {
+        screen(
+            status = CameraPermissionStatus.Granted,
+            overlay = TranslatedOverlay(text = "Kerala", region = SOME_TEXT),
+            notDetected = true,
+            cameraContent = { Text("camera") },
+        )
+
+        compose.onNodeWithTag(MainScreenTags.NOT_DETECTED).assertIsDisplayed()
+        compose.onNodeWithText("Mirror could not tell which language this is.")
+            .assertIsDisplayed()
+        compose.onNodeWithText("Choose language").assertIsDisplayed()
+        compose.onNodeWithText("Kerala").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_choose_language_button_opens_the_picker() {
+        var opened = 0
+
+        screen(
+            status = CameraPermissionStatus.Granted,
+            notDetected = true,
+            onOpenPicker = { opened++ },
+        )
+        compose.onNodeWithTag(MainScreenTags.NOT_DETECTED_CHOOSE).performClick()
+
+        assertEquals(1, opened)
     }
 
     private companion object {

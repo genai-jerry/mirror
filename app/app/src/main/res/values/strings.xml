@@ -17,4 +17,8 @@
     <string name="languages_close">Close</string>
     <string name="languages_loading">Loading the languages…</string>
     <string name="languages_unavailable">Mirror could not load the languages. Close this and open it again to try once more.</string>
+
+    <!-- The backend could not tell which language the text is in. -->
+    <string name="not_detected_message">Mirror could not tell which language this is.</string>
+    <string name="not_detected_choose">Choose language</string>
 </resources>

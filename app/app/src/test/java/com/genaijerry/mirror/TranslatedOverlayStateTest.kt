@@ -3,7 +3,9 @@ package com.genaijerry.mirror
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -165,6 +167,84 @@ class TranslatedOverlayStateTest {
         assertNull(state.overlay)
     }
 
+    @Test
+    fun no_could_not_detect_message_shows_before_anything_has_failed() {
+        assertFalse(state.notDetected)
+    }
+
+    @Test
+    fun a_language_that_could_not_be_detected_raises_the_message_and_keeps_the_overlay() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("കേരളം", "Kerala"))
+
+        state.failed(LanguageNotDetected("the text matches none of the detectable languages"))
+
+        assertTrue(state.notDetected)
+        assertEquals("Kerala", state.overlay?.text)
+    }
+
+    @Test
+    fun a_timeout_or_any_other_failure_shows_no_message() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("കേരളം", "Kerala"))
+
+        state.failed(IOException("timeout"))
+        state.failed(IOException("HTTP 429 allowance spent"))
+        state.failed(IOException("HTTP 400 language refused"))
+        state.failed(IllegalStateException("something else"))
+
+        assertFalse(state.notDetected)
+        assertEquals("Kerala", state.overlay?.text)
+    }
+
+    @Test
+    fun the_message_goes_when_a_later_frame_is_translated() {
+        state.failed(LanguageNotDetected("no match"))
+
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("こんにちは", "Hello"))
+
+        assertFalse(state.notDetected)
+        assertEquals("Hello", state.overlay?.text)
+    }
+
+    @Test
+    fun the_message_goes_when_a_later_frame_is_blank() {
+        state.failed(LanguageNotDetected("no match"))
+
+        state.show(aCropOf(SOME_TEXT), aBlankWall())
+
+        assertFalse(state.notDetected)
+    }
+
+    @Test
+    fun choosing_a_language_dismisses_the_message() {
+        state.failed(LanguageNotDetected("no match"))
+
+        state.dismissNotDetected()
+
+        assertFalse(state.notDetected)
+    }
+
+    @Test
+    fun the_refresh_cycle_raises_the_message_and_the_next_answer_clears_it() {
+        val tracker = TextRegionTracker()
+        tracker.onTextLocated(listOf(SOME_TEXT))
+        val translator = FakeFrameTranslator(answer = aTranslationOf("ഒന്ന്", "One"))
+
+        runBlocking {
+            val loop = loopOver(tracker, translator)
+            loop.run(cycles = 1)
+            translator.failure = LanguageNotDetected("no match")
+            loop.run(cycles = 1)
+            assertTrue(state.notDetected)
+            assertEquals("One", state.overlay?.text)
+            translator.failure = null
+            translator.answer = aTranslationOf("രണ്ട്", "Two")
+            loop.run(cycles = 1)
+        }
+
+        assertFalse(state.notDetected)
+        assertEquals("Two", state.overlay?.text)
+    }
+
     /** The real refresh cycle, wired to the overlay the way the screen wires it. */
     private fun loopOver(tracker: TextRegionTracker, translator: FrameTranslator) =
         RefreshLoop(
@@ -174,6 +254,7 @@ class TranslatedOverlayStateTest {
             clock = { 0L },
             pause = {},
             onCycleTranslated = state::show,
+            onCycleFailed = state::failed,
         )
 
     private companion object {
