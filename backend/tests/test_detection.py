@@ -296,14 +296,16 @@ async def test_a_malayalam_frame_is_detected_as_malayalam(settings: Settings) ->
 
 
 async def test_an_unreadable_script_is_refused_and_logged_with_what_it_saw(
-    settings: Settings, capsys: pytest.CaptureFixture[str]
+    settings: Settings, google: respx.MockRouter, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Source language detection / Unreadable script: the detector reports the failure."""
-    route_annotate(annotate_answer(KOREAN_SIGN, locale="ko"))
+    route = route_annotate(annotate_answer(KOREAN_SIGN, locale="ko"))
 
     with pytest.raises(ApiError) as raised:
         await detect(settings)
 
+    assert route.call_count == 1
+    assert len(google.calls) == 1, "the detector reads the frame once and translates nothing"
     assert raised.value.status_code == 422
     assert raised.value.code == "language_not_detected"
     out = capsys.readouterr().out
