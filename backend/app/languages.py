@@ -27,6 +27,7 @@ from typing import Any, Protocol
 from .config import ConfigError, load_config
 from .errors import ApiError
 from .logging_setup import log_event
+from .providers import PROVIDER_KINDS, ProviderRole
 from .settings import Settings
 
 CONFIG_NAME = "languages"
@@ -71,6 +72,10 @@ class SourceLanguage:
     name: str
     recognition_provider: str
     translation_provider: str
+    #: Whether detection may name this language (design D6). A language that is
+    #: not detectable can still be sent as the source; the flag matters only to
+    #: detection. Absent from the file means `False`.
+    detectable: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,10 @@ class LanguageConfig:
     def target(self, code: str) -> TargetLanguage | None:
         return _by_code(self.targets, code)
 
+    def detectable_sources(self) -> tuple[SourceLanguage, ...]:
+        """The source languages detection may name, in the file's order."""
+        return tuple(item for item in self.sources if item.detectable)
+
     def recognition_provider_for(self, source_code: str) -> Provider:
         """The provider entry configured to read `source_code` right now."""
         return self._provider(self._source_or_raise(source_code).recognition_provider)
@@ -95,13 +104,17 @@ class LanguageConfig:
         """The provider entry configured to translate `source_code` right now."""
         return self._provider(self._source_or_raise(source_code).translation_provider)
 
-    def picker_payload(self) -> dict[str, list[dict[str, str]]]:
-        """What `GET /v1/languages` answers: codes and names, and nothing else.
+    def picker_payload(self) -> dict[str, list[dict[str, Any]]]:
+        """What `GET /v1/languages` answers: codes, names, and each source's flag.
 
-        Provider names are the backend's business and stay in the backend.
+        Provider names are the backend's business and stay in the backend. An
+        older app ignores `detectable`, which is why adding it is safe.
         """
         return {
-            "sources": [{"code": item.code, "name": item.name} for item in self.sources],
+            "sources": [
+                {"code": item.code, "name": item.name, "detectable": item.detectable}
+                for item in self.sources
+            ],
             "targets": [{"code": item.code, "name": item.name} for item in self.targets],
         }
 
@@ -204,9 +217,12 @@ def _parse_providers(raw: Any) -> dict[str, Provider]:
         where = f"provider {name}"
         if not isinstance(entry, Mapping):
             raise ConfigError(f"{where} must be a JSON object")
+        kind = _text(entry, "kind", where)
+        if kind not in PROVIDER_KINDS:
+            raise ConfigError(f"{where} has kind {kind}, which this backend does not know")
         providers[name] = Provider(
             name=name,
-            kind=_text(entry, "kind", where),
+            kind=kind,
             model=_optional_text(entry, "model", where),
             # A copy, read-only: what the file said, and nothing a caller can
             # change under the next caller.
@@ -225,14 +241,21 @@ def _parse_sources(raw: Any, providers: Mapping[str, Provider]) -> tuple[SourceL
             name=_text(entry, "name", where),
             recognition_provider=_text(entry, "recognition_provider", where),
             translation_provider=_text(entry, "translation_provider", where),
+            detectable=_optional_flag(entry, "detectable", where),
         )
-        for role, provider_name in (
-            ("recognition_provider", source.recognition_provider),
-            ("translation_provider", source.translation_provider),
+        for field_name, provider_name, role in (
+            ("recognition_provider", source.recognition_provider, ProviderRole.READING),
+            ("translation_provider", source.translation_provider, ProviderRole.TRANSLATION),
         ):
-            if provider_name not in providers:
+            provider = providers.get(provider_name)
+            if provider is None:
                 raise ConfigError(
-                    f"{where} names {role} {provider_name}, which is not in providers"
+                    f"{where} names {field_name} {provider_name}, which is not in providers"
+                )
+            if PROVIDER_KINDS[provider.kind].role is not role:
+                raise ConfigError(
+                    f"{where} names {field_name} {provider_name}, whose kind {provider.kind} "
+                    f"does not do {role.value}"
                 )
         sources.append(source)
     _reject_duplicates(item.code for item in sources)
@@ -268,6 +291,13 @@ def _optional_text(entry: Mapping[str, Any], field: str, where: str) -> str | No
     if entry.get(field) is None:
         return None
     return _text(entry, field, where)
+
+
+def _optional_flag(entry: Mapping[str, Any], field: str, where: str) -> bool:
+    value = entry.get(field, False)
+    if not isinstance(value, bool):
+        raise ConfigError(f"{where} needs {field} to be true or false")
+    return value
 
 
 def _reject_duplicates(codes: Iterable[str]) -> None:

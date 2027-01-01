@@ -3,6 +3,7 @@
     {
       "code": "ml-IN",
       "name": "Malayalam",
+      "detectable": true,
       "recognition_provider": "sarvam-parse",
       "translation_provider": "sarvam-translate"
     }

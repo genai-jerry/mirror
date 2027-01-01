@@ -82,15 +82,19 @@ def test_a_language_the_configuration_does_not_offer_is_refused(settings: Settin
     assert raised.value.message == "source language fr-FR is not configured"
 
 
-def test_an_entry_of_the_wrong_kind_is_a_provider_error(settings: Settings) -> None:
-    """An operator who points recognition at a translation entry is told so."""
+def test_an_entry_of_the_wrong_kind_is_refused_as_configuration(settings: Settings) -> None:
+    """Recognition pointed at a translation entry is a file the parser refuses.
+
+    The kind registry knows which kinds read, so the mistake is caught where the
+    file is read rather than when a client is built — and no provider is called.
+    """
     languages_file(settings, **{"sarvam-translate-alt": {"kind": "sarvam_translate"}})
 
     with pytest.raises(ApiError) as raised:
         recognition_client_for("ml-IN", settings)
 
-    assert raised.value.status_code == 502
-    assert raised.value.code == "provider_error"
+    assert raised.value.status_code == 500
+    assert raised.value.code == "invalid_configuration"
 
 
 def test_a_configuration_that_cannot_be_read_is_refused(settings: Settings) -> None:

@@ -37,7 +37,7 @@ graph TD
 
 ## Task 1 — Detectable flag and provider kinds in the languages configuration
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #104
 - Depends on: nothing

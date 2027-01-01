@@ -127,8 +127,8 @@ def test_the_tamil_set_adds_tamil_to_what_the_picker_shows(
 
     after = loader_client.get("/v1/languages").json()
     assert after["sources"] == [
-        {"code": "ml-IN", "name": "Malayalam"},
-        {"code": "ta-IN", "name": "Tamil"},
+        {"code": "ml-IN", "name": "Malayalam", "detectable": True},
+        {"code": "ta-IN", "name": "Tamil", "detectable": False},
     ]
 
 
