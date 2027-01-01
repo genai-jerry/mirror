@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Put this epic's system test data sets into a running backend, and take them out.
 
-The system test plan (`openspec/changes/<epic>/system-tests/test-plan.md`) names
-four data sets. Two of them are backend configuration — DS-2's language
-configurations and DS-3's low recognition budget — and this is how they reach a
-running backend. The other two, DS-1's Malayalam headlines and DS-4's endpoint
-request sample, are tester-side materials used straight from the checkout:
-nothing loads them anywhere, and asking this script to load one says so.
+Each epic's system test plan (`openspec/changes/<epic>/system-tests/test-plan.md`)
+names its data sets. Some are backend configuration — language configurations,
+a low recognition budget — and this is how they reach a running backend. The
+rest are tester-side materials used straight from the checkout: nothing loads
+them anywhere, and asking this script to load one says so.
+
+What a set loads into is decided by its records, not by its number, because the
+numbers mean different things in different epics: records that list
+`source_languages` are a languages set, records that carry a budget field are a
+budget set, and anything else is tester-side.
 
     uv run --project backend python backend/scripts/test_data.py load <data-dir>
     uv run --project backend python backend/scripts/test_data.py load --set NAME <data-dir>
@@ -56,10 +60,6 @@ from app.settings import DEFAULTS_DIR
 #: Where the backend is, when the environment does not say.
 DEFAULT_BACKEND_URL = "http://127.0.0.1:8000"
 
-#: Which configuration file each data set governs. A set named in no entry here
-#: is tester-side material, and this script refuses to pretend otherwise.
-CONFIG_OF_SET = {"DS-2": "languages", "DS-3": "budget"}
-
 #: What `load` applies when no set is named: the state every case starts from.
 STARTING_SET = "baseline"
 
@@ -71,12 +71,15 @@ ADMIN_PATHS = {
 OVERRIDES_PATH = "/v1/admin/config/overrides"
 
 #: The short provider names DS-2 uses, mapped onto the provider entries the
-#: shipped configuration names. `sarvam-alt` is the alternate entry ST-8
-#: watches for in the backend's log.
+#: shipped configuration names. `sarvam-alt` is the alternate entry the
+#: provider-change cases watch for in the backend's log; `japanese` is the
+#: Google pair that serves Japanese.
 PROVIDER_ENTRIES = {
     ("recognition", "sarvam"): "sarvam-parse",
     ("translation", "sarvam"): "sarvam-translate",
     ("translation", "sarvam-alt"): "sarvam-translate-alt",
+    ("recognition", "japanese"): "google-vision",
+    ("translation", "japanese"): "google-translate",
 }
 
 #: Display names for language codes the shipped configuration does not name. A
@@ -94,7 +97,11 @@ BUDGET_FIELDS = {
 
 #: DS-2's record fields. Everything a record may hold is either one of these,
 #: one of the fields a configuration file takes, or prose for a person.
-LANGUAGE_FIELDS = ("source_languages", "target_languages", "providers")
+LANGUAGE_FIELDS = ("source_languages", "target_languages", "detectable", "providers")
+
+#: Fields of the shipped languages file that no set speaks about and that an
+#: override must still carry, because the override replaces the whole file.
+CARRIED_LANGUAGE_FIELDS = ("detection",)
 
 #: What a record carries for the person reading it, not for this script.
 PROSE_FIELDS = ("id", "name", "note", "how_to_use", "expected")
@@ -118,8 +125,21 @@ class DataSet:
 
     @property
     def config_name(self) -> str | None:
-        """The configuration file this set replaces, or None if it loads nowhere."""
-        return CONFIG_OF_SET.get(self.set_id)
+        """The configuration file this record replaces, or None if it loads nowhere."""
+        return config_of_record(self.record)
+
+
+def config_of_record(record: Mapping[str, Any]) -> str | None:
+    """Which configuration file a record is, read from what it holds.
+
+    A record listing source languages is a languages file; one carrying a
+    budget field is a budget file; anything else is tester-side material.
+    """
+    if "source_languages" in record:
+        return "languages"
+    if any(field in record for field in BUDGET_FIELDS):
+        return "budget"
+    return None
 
 
 # --- reading the data directory --------------------------------------------
@@ -188,11 +208,13 @@ def languages_payload(record: Mapping[str, Any], shipped: Mapping[str, Any]) -> 
 
     The record carries the languages and which provider serves each one; the
     provider entries themselves, and the display names, come from the shipped
-    configuration (`shipped`).
+    configuration (`shipped`). A source the record does not mark detectable
+    is not detectable, as in the languages file itself.
     """
     _reject_unknown_fields(record, LANGUAGE_FIELDS, "a language configuration set")
     names = _shipped_names(shipped)
     serves = _provider_mapping(record)
+    detectable = _detectable_mapping(record)
     sources = []
     for code in _codes(record, "source_languages"):
         entry = serves.get(code)
@@ -202,6 +224,7 @@ def languages_payload(record: Mapping[str, Any], shipped: Mapping[str, Any]) -> 
             {
                 "code": code,
                 "name": _language_name(code, names),
+                "detectable": _flag(detectable, code),
                 "recognition_provider": _provider_entry("recognition", entry, code),
                 "translation_provider": _provider_entry("translation", entry, code),
             }
@@ -210,11 +233,15 @@ def languages_payload(record: Mapping[str, Any], shipped: Mapping[str, Any]) -> 
         {"code": code, "name": _language_name(code, names)}
         for code in _codes(record, "target_languages")
     ]
-    return {
+    payload: dict[str, Any] = {
         "sources": sources,
         "targets": targets,
         "providers": deepcopy(_shipped_providers(shipped)),
     }
+    for field in CARRIED_LANGUAGE_FIELDS:
+        if field in shipped:
+            payload[field] = deepcopy(shipped[field])
+    return payload
 
 
 def budget_payload(record: Mapping[str, Any], shipped: Mapping[str, Any]) -> dict[str, Any]:
@@ -265,6 +292,20 @@ def _provider_mapping(record: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(raw, Mapping):
         raise LoaderError("providers must map each source language to the providers that serve it")
     return raw
+
+
+def _detectable_mapping(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    raw = record.get("detectable", {})
+    if not isinstance(raw, Mapping):
+        raise LoaderError("detectable must map source language codes to true or false")
+    return raw
+
+
+def _flag(detectable: Mapping[str, Any], code: str) -> bool:
+    value = detectable.get(code, False)
+    if not isinstance(value, bool):
+        raise LoaderError(f"detectable for {code} must be true or false")
+    return value
 
 
 def _provider_entry(role: str, entry: Mapping[str, Any], code: str) -> str:
