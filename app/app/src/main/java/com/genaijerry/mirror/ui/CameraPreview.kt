@@ -55,8 +55,11 @@ private const val ANALYSIS_SHORT_EDGE_PX = 720
  *
  * @param translator where each crop goes to be read and translated.
  * @param onTranslated told the crop and the translation of every cycle that
- *   answered. A cycle that failed is only logged: keeping the last good
- *   overlay through a failure means telling nobody about it.
+ *   answered.
+ * @param onFailed told the failure of every cycle that did not answer. The
+ *   failure is logged as well. What, if anything, to show for it is the
+ *   overlay's rule: only a language that could not be detected shows a
+ *   message.
  */
 @Composable
 fun CameraPreview(
@@ -64,6 +67,7 @@ fun CameraPreview(
     modifier: Modifier = Modifier,
     onAnchorChanged: (TextAnchor?) -> Unit = {},
     onTranslated: (FrameCrop, FrameTranslation) -> Unit = { _, _ -> },
+    onFailed: (Throwable) -> Unit = {},
     refreshIntervalMillis: Long = RefreshLoop.DEFAULT_INTERVAL_MILLIS,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -71,6 +75,7 @@ fun CameraPreview(
 
     val reportAnchor = rememberUpdatedState(onAnchorChanged)
     val reportTranslation = rememberUpdatedState(onTranslated)
+    val reportFailure = rememberUpdatedState(onFailed)
     val tracker = remember { TextRegionTracker(onAnchorChanged = { reportAnchor.value(it) }) }
     val analyzer = remember { CameraTextAnalyzer(tracker) }
     val analysisThread = remember { Executors.newSingleThreadExecutor() }
@@ -95,7 +100,10 @@ fun CameraPreview(
                 onCycleTranslated = { crop, translation ->
                     reportTranslation.value(crop, translation)
                 },
-                onCycleFailed = { failure -> Log.w(TAG, "A refresh cycle failed", failure) },
+                onCycleFailed = { failure ->
+                    Log.w(TAG, "A refresh cycle failed", failure)
+                    reportFailure.value(failure)
+                },
             ).run()
         }
     }

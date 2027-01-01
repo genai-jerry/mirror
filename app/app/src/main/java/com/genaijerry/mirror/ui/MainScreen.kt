@@ -3,12 +3,15 @@ package com.genaijerry.mirror.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -26,6 +29,8 @@ object MainScreenTags {
     const val CAMERA = "main.camera"
     const val STARTING = "main.starting"
     const val PERMISSION_DENIED = "main.permissionDenied"
+    const val NOT_DETECTED = "main.notDetected"
+    const val NOT_DETECTED_CHOOSE = "main.notDetected.choose"
 }
 
 /**
@@ -40,6 +45,11 @@ object MainScreenTags {
  * @param overlay the translation showing on the camera now, or null for
  *   nothing to draw. It is drawn over [cameraContent], anchored to the place
  *   the text sits in the view.
+ * @param notDetected true while the backend's last answer was that it could
+ *   not tell which language the text is in. A message then sits at the bottom
+ *   of the camera view, below the overlay, with a button that opens the
+ *   picker (design decision D10).
+ * @param onChooseLanguage what that button does: open the picker.
  * @param cameraContent what fills the screen once the camera may be used. It
  *   is passed in rather than built here because it needs the backend client
  *   the app holds.
@@ -56,6 +66,8 @@ fun MainScreen(
     overlay: TranslatedOverlay?,
     cameraContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    notDetected: Boolean = false,
+    onChooseLanguage: () -> Unit = onOpenPicker,
 ) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.scrim) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -80,6 +92,12 @@ fun MainScreen(
                             overlay = overlay,
                             languageName = languages.catalogue::nameOf,
                         )
+                        if (notDetected) {
+                            NotDetectedMessage(
+                                onChooseLanguage = onChooseLanguage,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
                     }
 
                 CameraPermissionStatus.Denied -> PermissionDenied(onOpenSettings)
@@ -125,6 +143,40 @@ private fun PermissionDenied(onOpenSettings: () -> Unit) {
         )
         Button(onClick = onOpenSettings) {
             Text(stringResource(R.string.camera_permission_open_settings))
+        }
+    }
+}
+
+/**
+ * The backend could not tell which language the text is in. The bottom edge
+ * is free — the language bar is at the top and the overlay stays on the words
+ * — so the message sits there, with the way to choose the language by hand.
+ */
+@Composable
+private fun NotDetectedMessage(onChooseLanguage: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .testTag(MainScreenTags.NOT_DETECTED),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.not_detected_message),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onChooseLanguage,
+                modifier = Modifier.testTag(MainScreenTags.NOT_DETECTED_CHOOSE),
+            ) {
+                Text(stringResource(R.string.not_detected_choose))
+            }
         }
     }
 }

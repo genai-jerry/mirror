@@ -70,15 +70,24 @@ class MainActivity : ComponentActivity() {
                     },
                     onClosePicker = languages::close,
                     onChooseLanguages = { pair ->
+                        // A language chosen by hand answers the
+                        // could-not-detect message, so it goes.
+                        overlay.dismissNotDetected()
                         lifecycleScope.launch { languages.choose(pair) }
                     },
                     overlay = overlay.overlay,
+                    notDetected = overlay.notDetected,
+                    onChooseLanguage = {
+                        languages.open()
+                        lifecycleScope.launch { languages.refresh() }
+                    },
                     cameraContent = {
                         CameraPreview(
                             translator = mirror.frames,
                             modifier = Modifier.fillMaxSize(),
                             onAnchorChanged = overlay::reanchor,
                             onTranslated = overlay::show,
+                            onFailed = overlay::failed,
                         )
                     },
                 )

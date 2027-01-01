@@ -219,7 +219,7 @@ clears with it on a blank frame.
 
 ## Task 9 — Could-not-detect message with a way to open the picker
 
-- [ ] Status: planned
+- [x] Status: implemented
 - Repo: genai-jerry/mirror
 - Sub-issue: #112
 - Depends on: Task 6 (the frame request with no source and the language

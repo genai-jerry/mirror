@@ -18,6 +18,10 @@
     <string name="languages_loading">Loading the languages…</string>
     <string name="languages_unavailable">Mirror could not load the languages. Close this and open it again to try once more.</string>
 
+    <!-- The backend could not tell which language the text is in. -->
+    <string name="not_detected_message">Mirror could not tell which language this is.</string>
+    <string name="not_detected_choose">Choose language</string>
+
     <!-- The overlay. The language name comes from the backend's languages list. -->
     <string name="overlay_source_label">From %1$s</string>
 </resources>
