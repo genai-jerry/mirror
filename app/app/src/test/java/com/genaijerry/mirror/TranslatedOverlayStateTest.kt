@@ -245,6 +245,109 @@ class TranslatedOverlayStateTest {
         assertEquals("Two", state.overlay?.text)
     }
 
+    @Test
+    fun the_overlay_keeps_the_language_the_backend_named_for_it() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP"))
+
+        assertEquals("ja-JP", state.overlay?.sourceLanguage)
+    }
+
+    @Test
+    fun a_backend_that_names_no_language_gives_the_overlay_no_label() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("കേരളം", "Kerala"))
+
+        assertNull(state.overlay?.sourceLanguage)
+    }
+
+    @Test
+    fun a_newer_translation_replaces_the_language_label_too() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP"))
+
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("കേരളം", "Kerala", sourceLanguage = "ml-IN"))
+
+        assertEquals("ml-IN", state.overlay?.sourceLanguage)
+    }
+
+    @Test
+    fun the_language_label_moves_with_the_overlay() {
+        val anchor = NormalizedRect(x = 0.2f, y = 0.5f, width = 0.5f, height = 0.2f)
+        state.show(
+            aCropOf(anchor.padded(CropGeometry.PADDING_FRACTION)),
+            aTranslationOf("出口", "Exit", MIDDLE_OF_THE_CROP, sourceLanguage = "ja-JP"),
+        )
+        val before = state.overlay!!.region
+
+        state.reanchor(
+            TextAnchor(
+                region = NormalizedRect(x = 0.3f, y = 0.6f, width = 0.5f, height = 0.2f),
+                detected = true,
+            ),
+        )
+
+        assertEquals("ja-JP", state.overlay?.sourceLanguage)
+        assertEquals(before.x + 0.1f, state.overlay!!.region.x, RECT_TOLERANCE)
+    }
+
+    @Test
+    fun the_language_label_stays_while_the_next_cycle_is_still_running() {
+        val tracker = TextRegionTracker()
+        tracker.onTextLocated(listOf(SOME_TEXT))
+        val labelsMidCycle = mutableListOf<String?>()
+        val translator = FrameTranslator {
+            labelsMidCycle += state.overlay?.sourceLanguage
+            aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP")
+        }
+
+        runBlocking { loopOver(tracker, translator).run(cycles = 3) }
+
+        assertEquals(listOf(null, "ja-JP", "ja-JP"), labelsMidCycle)
+    }
+
+    @Test
+    fun the_language_label_stays_through_a_backend_that_has_stopped_answering() {
+        val tracker = TextRegionTracker()
+        tracker.onTextLocated(listOf(SOME_TEXT))
+        val translator =
+            FakeFrameTranslator(answer = aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP"))
+
+        runBlocking {
+            val loop = loopOver(tracker, translator)
+            loop.run(cycles = 1)
+            translator.failure = IOException("the backend timed out")
+            loop.run(cycles = 3)
+        }
+
+        assertEquals("Exit", state.overlay?.text)
+        assertEquals("ja-JP", state.overlay?.sourceLanguage)
+    }
+
+    @Test
+    fun the_language_label_stays_through_a_language_that_could_not_be_detected() {
+        val tracker = TextRegionTracker()
+        tracker.onTextLocated(listOf(SOME_TEXT))
+        val translator =
+            FakeFrameTranslator(answer = aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP"))
+
+        runBlocking {
+            val loop = loopOver(tracker, translator)
+            loop.run(cycles = 1)
+            translator.failure = LanguageNotDetected("language_not_detected")
+            loop.run(cycles = 2)
+        }
+
+        assertEquals("ja-JP", state.overlay?.sourceLanguage)
+    }
+
+    @Test
+    fun a_crop_with_no_text_in_it_clears_the_language_label_with_the_overlay() {
+        state.show(aCropOf(SOME_TEXT), aTranslationOf("出口", "Exit", sourceLanguage = "ja-JP"))
+
+        state.show(aCropOf(SOME_TEXT), aBlankWall())
+
+        assertNull(state.overlay)
+        assertNull(state.overlay?.sourceLanguage)
+    }
+
     /** The real refresh cycle, wired to the overlay the way the screen wires it. */
     private fun loopOver(tracker: TextRegionTracker, translator: FrameTranslator) =
         RefreshLoop(

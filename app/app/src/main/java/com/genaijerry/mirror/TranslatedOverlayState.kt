@@ -5,10 +5,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The overlay on screen right now: what it says, and where in the camera view
- * it sits.
+ * The overlay on screen right now: what it says, where in the camera view it
+ * sits, and which language the backend says the text was in.
+ *
+ * @param sourceLanguage the code of the language the backend used for this
+ *   translation, detected or chosen by the person, or null when the backend
+ *   did not name one (an older backend). It belongs to the translation, so it
+ *   moves, stays and clears with it (the detect design, decision D9).
  */
-data class TranslatedOverlay(val text: String, val region: NormalizedRect)
+data class TranslatedOverlay(
+    val text: String,
+    val region: NormalizedRect,
+    val sourceLanguage: String? = null,
+)
 
 /**
  * What the camera screen draws over the live view, and the one rule that makes
@@ -68,6 +77,7 @@ class TranslatedOverlayState {
             // No hint means the backend read text but could not say where in
             // the crop: the crop itself is then the best place to point at.
             region = translation.regionHint?.let { crop.region.inside(it) } ?: crop.region,
+            sourceLanguage = translation.sourceLanguage,
         )
     }
 

@@ -34,10 +34,12 @@ fun aTranslationOf(
     translated: String,
     regionHint: NormalizedRect? = MIDDLE_OF_THE_CROP,
     cached: Boolean = false,
+    sourceLanguage: String? = null,
 ) = FrameTranslation(
     recognizedText = recognized,
     translatedText = translated,
     regionHint = regionHint,
+    sourceLanguage = sourceLanguage,
     cached = cached,
 )
 
