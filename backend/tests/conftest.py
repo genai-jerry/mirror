@@ -31,6 +31,7 @@ def settings(tmp_path: Path) -> Settings:
         app_token=None,
         config_dir=tmp_path / "runtime-config",
         defaults_dir=DEFAULTS_DIR,
+        google_api_key="test-google-key",
     )
 
 
